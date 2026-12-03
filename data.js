@@ -1,10 +1,11 @@
 // ===== TES DONNÉES (à vérifier / compléter) =====
 // Lignes : couleur de la bulle + terminus. Prévu plus tard : L2 bleu, L3 vert, L4 jaune.
 const LINES = {
-  L1:{ends:["Coppet","Évian-les-Bains"],freq:30,color:"#e2001a"}
+  L1:{ends:["Coppet","Évian-les-Bains"],freq:30,color:"#e2001a"},
+  L4:{ends:["Coppet","Annemasse"],freq:30,color:"#f2c500",ink:"#1a1a1a"}
+  // À ajouter plus tard (enlève les // et pense à la virgule sur la ligne d'avant) :
   // L2:{ends:["Coppet","Annecy"],freq:60,color:"#1e63d6"},
   // L3:{ends:["Coppet","Saint-Gervais-les-Bains-Le Fayet"],freq:60,color:"#1f9d4d"},
-  // L4:{ends:["Coppet","Annemasse"],freq:30,color:"#f2c500"},
 };
 // [nom, latitude, longitude, pays, lignes] — gares du L1 dans l'ordre de ta liste (de Coppet à Évian).
 // Les coordonnées sont APPROXIMATIVES (elles servent seulement à trouver la gare la plus proche).

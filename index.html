@@ -84,6 +84,9 @@ nav button.active{color:var(--ink);font-weight:700}
 .st{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}.st small{font-size:12px;font-weight:700}
 details.passed{opacity:.45;margin-bottom:4px;font-size:14px}details.passed summary{padding:6px 0 6px 26px;cursor:pointer}
 details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
+.when{display:flex;gap:8px;margin-top:10px}.when .pill{flex:1}
+#dateBtn{position:relative;text-align:left;overflow:hidden}
+#dateIn{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0}
 </style>
 </head>
 <body>
@@ -95,6 +98,8 @@ details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
   <div class="route"><label><span>De</span><select class="pill" id="stationSelect" aria-label="Gare de départ"></select></label>
    <button class="swap" id="swapBtn" aria-label="Inverser le trajet">⇄</button>
    <label><span>Vers</span><select class="pill" id="destSelect" aria-label="Gare d'arrivée"></select></label></div>
+  <div class="when"><button class="pill" id="dateBtn"><span id="dateLbl">Aujourd'hui</span><input type="date" id="dateIn" aria-label="Choisir la date"></button>
+   <select class="pill" id="timeSel" aria-label="Heure de départ"></select></div>
   <div class="row-actions"><button class="pill" id="locBtn">Ma position</button></div>
  </header>
  <main>
@@ -133,18 +138,19 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"
 function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display="none",4000)}
 let station=store.get("station","Annemasse"), filter="all";
 if(!STATIONS.some(s=>s.n===station)) station="Annemasse";
-const getFollowed=()=>store.get("followed",Object.keys(LINES));
+const getFollowed=()=>Object.keys(LINES).filter(l=>!store.get("muted",[]).includes(l));
+const bub=l=>`background:${LINES[l].color};color:${LINES[l].ink||"#fff"}`;
 
 // ---- Départs de démonstration (avec arrêts intermédiaires) ----
 function demoDeps(){
-  const i0=STATIONS.findIndex(s=>s.n===station),now=Date.now(),seed=[...station].reduce((a,c)=>a+c.charCodeAt(0),0),out=[];
+  const i0=STATIONS.findIndex(s=>s.n===station),now=startDate().getTime(),seed=[...station].reduce((a,c)=>a+c.charCodeAt(0),0),out=[];
   Object.keys(LINES).forEach((l,i)=>LINES[l].ends.filter(e=>e!==station).forEach((dest,k)=>{
     const step=dest===LINES[l].ends[1]?1:-1;
-    for(let n=0;n<5;n++){
+    for(let n=0;n<60;n++){
       const m=2+(seed+i*11+k*7)%20+n*LINES[l].freq,d=((seed+i+k+n)%7===0)?5:((seed+i*3+n)%11===0)?12:0;
-      if(m>150)continue;
+      if(m>1440)break;
       const t=now+m*60000,stops=[];
-      for(let j=i0,q=0;j>=0&&j<STATIONS.length;j+=step,q++){const p=new Date(t+q*180000);stops.push({n:STATIONS[j].n,planned:p,real:new Date(p.getTime()+d*60000)})}
+      const je=STATIONS.findIndex(s=>s.n===dest);for(let j=i0,q=0;j>=0&&j<STATIONS.length&&(je<0||step*(j-je)<=0);j+=step,q++){const p=new Date(t+q*180000);stops.push({n:STATIONS[j].n,planned:p,real:new Date(p.getTime()+d*60000)})}
       out.push({line:l,dest,planned:new Date(t),delay:d,pf:1+(seed+k)%4,stops});
     }}));
   return out.sort((a,b)=>a.planned-b.planned);
@@ -176,38 +182,51 @@ async function resolveId(name){
   const s=t.find(s=>norm(s.name).includes(norm(name)))||t[0]||l[0];
   if(!s)throw new Error("gare introuvable");ids[name]=s.id;store.set("ids",ids);return s.id;
 }
+let loadTok=0;
+function connToDep(c){
+  const j=((c.sections||[]).find(s=>s.journey)||{}).journey;
+  if(!j||!c.from||!c.to||!c.from.departure)return null;
+  const f=c.from,t=c.to,dp=parseDate(f.departure),dl=Number(f.delay)||0,p2=f.prognosis&&f.prognosis.platform,stops=mkStops(j.passList,station,dp,dl);
+  if(t.arrival){const ta=parseDate(t.arrival),tr=(t.prognosis&&t.prognosis.arrival)?parseDate(t.prognosis.arrival):new Date(ta.getTime()+(Number(t.delay)||0)*60000);
+    const k=stops.findIndex((s,i)=>i>0&&same(s.n,dest)),e={n:k>0?stops[k].n:dest,planned:ta,real:tr};if(k>0)stops[k]=e;else stops.push(e)}
+  return{line:lineLabel(j),dest:j.to,planned:dp,delay:dl,pf:f.platform,newPf:(f.platform&&p2&&p2!==f.platform)?p2:null,stops,hasPass:true,conn:true};
+}
 async function load(){
   if(src==="demo"){render();return}
+  const tok=++loadTok,st0=startDate(),end=st0.getTime()+864e5;
   loading=!live.length;error=null;render();
   try{
-    const id=await resolveId(station);
+    const id=await resolveId(station);if(tok!==loadTok)return;
     if(dest&&dest!==station){
-      const id2=await resolveId(dest);
-      const r=await fetch(`${API}/connections?from=${encodeURIComponent(id)}&to=${encodeURIComponent(id2)}&limit=16&direct=1&transportations%5B%5D=train`);
-      if(!r.ok)throw new Error("HTTP "+r.status);
-      const cs=(await r.json()).connections||[];
-      const J=c=>((c.sections||[]).find(s=>s.journey)||{}).journey;
-      raw=cs.slice(0,8).map(c=>{const j=J(c)||{};return{cat:j.category,num:j.number,name:j.name,to:j.to}});
-      rawFull=JSON.stringify(cs.slice(0,2).map(c=>({from:c.from,to:c.to,journey:(J(c)?{...J(c),passList:(J(c).passList||[]).slice(0,3)}:null)})),null,1);
-      live=cs.map(c=>{const j=J(c);if(!j||!c.from||!c.to||!c.from.departure)return null;
-        const f=c.from,t=c.to,dp=parseDate(f.departure),dl=Number(f.delay)||0,p2=f.prognosis&&f.prognosis.platform;
-        const stops=mkStops(j.passList,station,dp,dl);
-        if(t.arrival){const ta=parseDate(t.arrival),tr=(t.prognosis&&t.prognosis.arrival)?parseDate(t.prognosis.arrival):new Date(ta.getTime()+(Number(t.delay)||0)*60000);
-          const k=stops.findIndex((s,i)=>i>0&&same(s.n,dest));const e={n:k>0?stops[k].n:dest,planned:ta,real:tr};if(k>0)stops[k]=e;else stops.push(e)}
-        return{line:lineLabel(j),dest:j.to,planned:dp,delay:dl,pf:f.platform,newPf:(f.platform&&p2&&p2!==f.platform)?p2:null,stops,hasPass:true,conn:true}}).filter(Boolean);
+      const id2=await resolveId(dest),seen=new Set(),acc=[];let t=new Date(st0);
+      for(let k=0;k<8;k++){            // on avance de page en page jusqu'à couvrir 24 h
+        const r=await fetch(`${API}/connections?from=${encodeURIComponent(id)}&to=${encodeURIComponent(id2)}&date=${ymd(t)}&time=${hm(t)}&limit=16&direct=1&transportations%5B%5D=train`);
+        if(tok!==loadTok)return;if(!r.ok)throw new Error("HTTP "+r.status);
+        const cs=(await r.json()).connections||[];let last=null,added=0;
+        if(k===0){const J=c=>((c.sections||[]).find(s=>s.journey)||{}).journey;
+          raw=cs.slice(0,8).map(c=>{const j=J(c)||{};return{cat:j.category,num:j.number,name:j.name,to:j.to}});
+          rawFull=JSON.stringify(cs.slice(0,2).map(c=>({from:c.from,to:c.to,journey:(J(c)?{...J(c),passList:(J(c).passList||[]).slice(0,3)}:null)})),null,1)}
+        for(const c of cs){if(!c.from||!c.from.departure)continue;const dp=parseDate(c.from.departure);last=dp;
+          const j=((c.sections||[]).find(s=>s.journey)||{}).journey||{},key=c.from.departure+"|"+j.name;
+          if(seen.has(key)||dp.getTime()>end)continue;seen.add(key);added++;const d=connToDep(c);if(d)acc.push(d)}
+        live=acc.slice();updated=new Date();loading=false;render();
+        if(!cs.length||!last||last.getTime()>end||!added)break;
+        t=new Date(last.getTime()+60000);
+      }
     }else{
-      const r=await fetch(`${API}/stationboard?id=${encodeURIComponent(id)}&limit=40&transportations%5B%5D=train`);
-      if(!r.ok)throw new Error("HTTP "+r.status);
+      const q=(when.time==="now"&&when.date===ymd(new Date()))?"":`&datetime=${ymd(st0)}%20${hm(st0)}`;
+      const r=await fetch(`${API}/stationboard?id=${encodeURIComponent(id)}&limit=120&transportations%5B%5D=train${q}`);
+      if(tok!==loadTok)return;if(!r.ok)throw new Error("HTTP "+r.status);
       const sb=(await r.json()).stationboard||[];
       raw=sb.slice(0,8).map(x=>({cat:x.category,num:x.number,name:x.name,to:x.to}));
       rawFull=JSON.stringify(sb.slice(0,2).map(x=>({category:x.category,number:x.number,name:x.name,to:x.to,operator:x.operator,stop:x.stop,passList:(x.passList||[]).slice(0,3)})),null,1);
       live=sb.filter(x=>x.stop&&x.stop.departure).map(x=>{
         const s=x.stop,p2=s.prognosis&&s.prognosis.platform,dp=parseDate(s.departure),dl=Number(s.delay)||0;
-        return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops:mkStops(x.passList,station,dp,dl),hasPass:(x.passList||[]).length>0}});
+        return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops:mkStops(x.passList,station,dp,dl),hasPass:(x.passList||[]).length>0}}).filter(d=>d.planned.getTime()<=end);
+      updated=new Date();
     }
-    updated=new Date();
-  }catch(e){error="Impossible de charger les horaires CFF. Vérifie ta connexion, ou passe en démo dans les réglages.";console.error(e)}
-  loading=false;render();
+  }catch(e){if(tok===loadTok){error="Impossible de charger les horaires CFF. Vérifie ta connexion, ou passe en démo dans les réglages.";console.error(e)}}
+  if(tok===loadTok){loading=false;render()}
 }
 function towards(d){
   if(d.conn||!dest||dest===station)return true;
@@ -217,25 +236,27 @@ function towards(d){
 }
 function render(){
   $("stationName").textContent=station;
-  $("sub").textContent=(dest&&dest!==station?"Vers "+dest:"Toutes directions")+" · "+(src==="live"?"L1 en direct (CFF)":"données de démonstration");
+  const stt=startDate(),isNow=when.time==="now"&&when.date===ymd(new Date());
+  $("sub").textContent=[dest&&dest!==station?"Vers "+dest:"Toutes directions",isNow?"24 h dès maintenant":"24 h dès "+hm(stt)+(dayTag(stt)?" ("+dayTag(stt)+")":""),src==="live"?"CFF en direct":"démo"].join(" · ");
   const fol=getFollowed(),pool=src==="demo"?demoDeps():live,base=pool.filter(d=>LINES[d.line]&&fol.includes(d.line)),all=base.filter(towards),lines=[...new Set(all.map(d=>d.line))];
   if(filter!=="all"&&!lines.includes(filter))filter="all";
   $("chips").innerHTML=lines.length>1?["all",...lines].map(l=>`<button class="chip ${filter===l?"on":""}" data-l="${l}">${l==="all"?"Toutes":l}</button>`).join(""):"";
   const L=$("list");
   if(src==="live"&&loading){L.innerHTML=`<div class="empty">Chargement des horaires…</div>`;return}
   if(src==="live"&&error&&!live.length){L.innerHTML=`<div class="empty">${esc(error)}</div>`;return}
-  curList=all.filter(d=>filter==="all"||d.line===filter).slice(0,15);
+  curList=all.filter(d=>filter==="all"||d.line===filter).slice(0,120);
   let body;
   if(curList.length)body=curList.map((d,i)=>{
     const real=new Date(d.planned.getTime()+d.delay*60000),lv=src==="live";
     const arr=(dest&&dest!==station)?d.stops.slice(1).find(s=>same(s.n,dest)):null,am=arr?Math.round((arr.real-arr.planned)/60000):0;
     return `<div class="dep" data-i="${i}"><div class="time ${d.delay?"late":""}">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
-     <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="background:${LINES[d.line].color}">${esc(d.line)}</span>${[d.pf?"Voie "+esc(d.pf):"",dayTag(real)].filter(Boolean).join(" · ")}</div></div>
+     <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="${bub(d.line)}">${esc(d.line)}</span>${[d.pf?"Voie "+esc(d.pf):"",dayTag(real)].filter(Boolean).join(" · ")}</div></div>
      ${d.delay?`<span class="badge b-late">+${d.delay} min</span>`:`<span class="badge b-ok">À l'heure</span>`}
      ${arr?`<div class="arr">Arrivée à ${esc(dest)} à <b class="${am>0?"late":""}">${fmt(arr.real)}</b>${am>0?` <span class="late">(+${am} min)</span>`:""}</div>`:""}
      ${d.delay?`<div class="alert">${lv?`Retard de ${d.delay} min annoncé par les CFF`:`Retard de ${d.delay} min (exemple de démo)`}</div>`:""}
      ${d.newPf?`<div class="alert">Changement de voie : ${esc(d.pf)} → ${esc(d.newPf)} (annonce CFF)</div>`:""}</div>`}).join("");
-  else if(src==="live"&&live.length&&!base.length)body=`<div class="empty">Aucun train identifié comme L1 parmi les trains reçus.<br>Champs reçus :<br><small>${raw.map(r=>esc([r.cat,r.num,r.name,r.to].join(" · "))).join("<br>")}</small></div>`;
+  else if(src==="live"&&live.length&&!base.length){const got=[...new Set(live.map(d=>d.line))].map(l=>esc(l)+(LINES[l]?" (à cocher dans les réglages)":" (pas encore ajoutée à l'app)")).join(", ");
+    body=`<div class="empty">Aucun train des lignes suivies sur ce trajet.<br>Lignes qui le desservent : <b>${got}</b></div>`}
   else body=`<div class="empty">Aucun train${dest&&dest!==station?" vers "+esc(dest):""} dans l'intervalle. Vérifie aussi les lignes cochées dans les réglages.</div>`;
   L.innerHTML=body+`<div class="foot">${src==="live"?"Source : CFF / opentransportdata.swiss, via transport.opendata.ch."+(updated?"<br>Mis à jour à "+fmt(updated):""):"Horaires de démonstration : aucune source réelle."}</div>`;
 }
@@ -248,7 +269,7 @@ function openDetail(i){
   const row=s=>{const m=Math.round((s.real-s.planned)/60000),tg=dest&&dest!==station&&s!==stops[0]&&same(s.n,dest);
     return `<div class="stop ${tg?"target":""}"><span>${esc(s.n)}${tg?"<em>Ton arrivée</em>":""}</span><span class="st ${m>0?"late":""}">${fmt(s.real)}${m>0?` <small>(+${m} min)</small>`:""}</span></div>`};
   const dep=new Date(d.planned.getTime()+d.delay*60000);
-  $("det").innerHTML=`<div class="dh"><span class="line" style="background:${LINES[d.line].color}">${esc(d.line)}</span><div><b>Vers ${esc(d.dest)}</b><small>Départ ${fmt(dep)}${d.delay?" (+"+d.delay+" min)":""}${d.pf?" · Voie "+esc(d.pf):""}</small></div></div>
+  $("det").innerHTML=`<div class="dh"><span class="line" style="${bub(d.line)}">${esc(d.line)}</span><div><b>Vers ${esc(d.dest)}</b><small>Départ ${fmt(dep)}${d.delay?" (+"+d.delay+" min)":""}${d.pf?" · Voie "+esc(d.pf):""}</small></div></div>
    <div class="tl" style="--lc:${LINES[d.line].color}">${passed.length?`<details class="passed"><summary>${passed.length} gare${passed.length>1?"s":""} déjà passée${passed.length>1?"s":""}</summary>${passed.map(row).join("")}</details>`:""}${rest.map(row).join("")}</div>
    <button class="close" id="closeDet">Fermer</button>`;
   $("closeDet").onclick=()=>$("detBg").classList.remove("open");$("detBg").classList.add("open");
@@ -257,6 +278,31 @@ $("detBg").onclick=e=>{if(e.target===$("detBg"))$("detBg").classList.remove("ope
 $("list").addEventListener("click",e=>{const c=e.target.closest(".dep");if(c)openDetail(+c.dataset.i)});
 $("diagBtn").onclick=async()=>{const t=rawFull||"Aucune donnée reçue (mode démo ou erreur).";try{await navigator.clipboard.writeText(t);toast("Diagnostic copié : colle-le dans le chat.")}catch(e){prompt("Copie ce texte :",t)}};
 $("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(b){filter=b.dataset.l;render()}});
+
+// ---- Date et heure : 24 h à partir du moment choisi ----
+const ymd=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()),hm=d=>pad(d.getHours())+":"+pad(d.getMinutes());
+let when={date:ymd(new Date()),time:"now"};
+function startDate(){
+  if(when.time==="now"&&when.date===ymd(new Date()))return new Date();
+  const [h,m]=(when.time==="now"?"00:00":when.time).split(":").map(Number),[y,mo,da]=when.date.split("-").map(Number);
+  return new Date(y,mo-1,da,h,m);
+}
+function dlabel(ds){const [y,m,d]=ds.split("-").map(Number),x=new Date(y,m-1,d),k=Math.round((x-new Date(new Date().setHours(0,0,0,0)))/864e5);
+  return k===0?"Aujourd'hui":k===1?"Demain":x.toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"})}
+function fillTimes(){
+  const today=when.date===ymd(new Date()),o=[];
+  if(today){o.push(["now","Maintenant"]);let t=new Date();t.setSeconds(0,0);t.setMinutes(t.getMinutes()<30?30:60);
+    while(ymd(t)===when.date){o.push([hm(t),hm(t)]);t=new Date(t.getTime()+18e5)}}
+  else for(let i=0;i<48;i++){const v=pad(i>>1)+":"+(i%2?"30":"00");o.push([v,v])}
+  if(!o.some(x=>x[0]===when.time))when.time=today?"now":"05:00";
+  $("timeSel").innerHTML=o.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join("");$("timeSel").value=when.time;
+}
+function updDate(){$("dateLbl").textContent=dlabel(when.date);$("dateIn").value=when.date}
+$("dateIn").min=ymd(new Date());
+$("dateIn").onclick=e=>{try{e.target.showPicker()}catch(err){}};
+$("dateIn").onchange=e=>{if(!e.target.value)return;when.date=e.target.value;fillTimes();updDate();live=[];load()};
+$("timeSel").onchange=e=>{when.time=e.target.value;live=[];load()};
+fillTimes();updDate();
 
 // ---- Menus déroulants : gares Léman Express (De / Vers) ----
 let dest=store.get("dest","");if(!STATIONS.some(s=>s.n===dest))dest="";
@@ -297,9 +343,9 @@ $("modeBtns").onclick=e=>{const b=e.target.closest("[data-m]");if(!b)return;stor
 
 // ---- Réglages : lignes suivies ----
 const fol0=getFollowed();
-$("lineOpts").innerHTML=Object.keys(LINES).map(l=>`<label class="line-opt"><span><span class="line" style="background:${LINES[l].color}">${l}</span>${esc(LINES[l].ends.join(" ⇄ "))}</span>
+$("lineOpts").innerHTML=Object.keys(LINES).map(l=>`<label class="line-opt"><span><span class="line" style="${bub(l)}">${l}</span>${esc(LINES[l].ends.join(" ⇄ "))}</span>
  <input type="checkbox" data-l="${l}" ${fol0.includes(l)?"checked":""}></label>`).join("");
-$("lineOpts").addEventListener("change",()=>{store.set("followed",[...document.querySelectorAll("#lineOpts input:checked")].map(i=>i.dataset.l));render()});
+$("lineOpts").addEventListener("change",()=>{store.set("muted",[...document.querySelectorAll("#lineOpts input:not(:checked)")].map(i=>i.dataset.l));render()});
 
 // ---- Navigation, signalement, horloge ----
 document.querySelectorAll("nav button[data-v]").forEach(b=>b.onclick=()=>{
@@ -311,7 +357,7 @@ function tick(){$("clock").textContent=fmt(new Date())}
 tick();setInterval(()=>{tick();render()},30000);
 function applySrc(){document.querySelectorAll("#srcBtns .pill").forEach(b=>b.classList.toggle("cur",b.dataset.s===src))}
 $("srcBtns").onclick=e=>{const b=e.target.closest("[data-s]");if(!b)return;src=b.dataset.s;store.set("src",src);applySrc();live=[];load()};
-applyTheme();applySrc();load();setInterval(load,60000);
+applyTheme();applySrc();load();setInterval(()=>{if(!document.hidden)load()},180000);
 if(navigator.permissions)navigator.permissions.query({name:"geolocation"}).then(r=>{if(r.state==="granted")locate(true)}).catch(()=>{});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
