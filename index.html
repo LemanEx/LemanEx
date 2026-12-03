@@ -155,8 +155,19 @@ const norm=s=>String(s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerC
 const same=(a,b)=>{a=norm(a);b=norm(b);return a===b||a.includes(b)||b.includes(a)};
 const parseDate=s=>new Date(s.replace(/([+-]\d\d)(\d\d)$/,"$1:$2"));
 function lineLabel(x){
-  const c=[(x.category||"")+(x.number||""),x.name||"",x.number||""].map(s=>String(s).replace(/\s+/g,""));
-  return c.find(s=>/^[A-Za-z]{1,3}\d{1,2}$/.test(s))||"?";
+  const n=String(x.number||"").replace(/\s+/g,""),c=String(x.category||"").replace(/\s+/g,"");
+  if(/^[A-Za-z]{1,2}\d{1,2}$/.test(n))return n;                      // L1, L4, C33
+  if(/^\d{1,3}$/.test(n)&&/^[A-Za-z]{1,3}$/.test(c))return c+n;      // RE33
+  const m=String(x.name||"").replace(/\s+/g,"");return /^[A-Za-z]{1,3}\d{1,2}$/.test(m)?m:"?";
+}
+function dayTag(d){const t=new Date(),k=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5);
+  return k<=0?"":k===1?"demain":d.toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"})}
+function mkStops(pl,origin,dp,dl){
+  let s=(pl||[]).filter(c=>c&&(c.arrival||c.departure)).map(c=>{const p=parseDate(c.arrival||c.departure),pr=c.prognosis&&(c.prognosis.arrival||c.prognosis.departure);
+    return{n:(c.station&&c.station.name)||"?",planned:p,real:pr?parseDate(pr):new Date(p.getTime()+(Number(c.delay)||0)*60000)}});
+  const k=s.findIndex(x=>same(x.n,origin));if(k>0)s=s.slice(k);
+  if(!s.length||!same(s[0].n,origin))s.unshift({n:origin,planned:dp,real:new Date(dp.getTime()+dl*60000)});
+  return s;
 }
 async function resolveId(name){
   const ids=store.get("ids",{});if(ids[name])return ids[name];
@@ -170,24 +181,36 @@ async function load(){
   loading=!live.length;error=null;render();
   try{
     const id=await resolveId(station);
-    const r=await fetch(`${API}/stationboard?id=${encodeURIComponent(id)}&limit=40&transportations%5B%5D=train`);
-    if(!r.ok)throw new Error("HTTP "+r.status);
-    const sb=(await r.json()).stationboard||[];
-    raw=sb.slice(0,8).map(x=>({cat:x.category,num:x.number,name:x.name,to:x.to}));
-    rawFull=JSON.stringify(sb.slice(0,2).map(x=>({category:x.category,number:x.number,name:x.name,to:x.to,operator:x.operator,stop:x.stop,passList:(x.passList||[]).slice(0,3)})),null,1);
-    live=sb.filter(x=>x.stop&&x.stop.departure).map(x=>{
-      const s=x.stop,p2=s.prognosis&&s.prognosis.platform,dp=parseDate(s.departure),dl=Number(s.delay)||0;
-      const stops=(x.passList||[]).filter(c=>c&&(c.arrival||c.departure)).map(c=>{
-        const p=parseDate(c.arrival||c.departure),pr=c.prognosis&&(c.prognosis.arrival||c.prognosis.departure);
-        return{n:(c.station&&c.station.name)||"?",planned:p,real:pr?parseDate(pr):new Date(p.getTime()+(Number(c.delay)||0)*60000)}});
-      if(!stops.length||!same(stops[0].n,station))stops.unshift({n:station,planned:dp,real:new Date(dp.getTime()+dl*60000)});
-      return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops,hasPass:(x.passList||[]).length>0}});
+    if(dest&&dest!==station){
+      const id2=await resolveId(dest);
+      const r=await fetch(`${API}/connections?from=${encodeURIComponent(id)}&to=${encodeURIComponent(id2)}&limit=16&direct=1&transportations%5B%5D=train`);
+      if(!r.ok)throw new Error("HTTP "+r.status);
+      const cs=(await r.json()).connections||[];
+      const J=c=>((c.sections||[]).find(s=>s.journey)||{}).journey;
+      raw=cs.slice(0,8).map(c=>{const j=J(c)||{};return{cat:j.category,num:j.number,name:j.name,to:j.to}});
+      rawFull=JSON.stringify(cs.slice(0,2).map(c=>({from:c.from,to:c.to,journey:(J(c)?{...J(c),passList:(J(c).passList||[]).slice(0,3)}:null)})),null,1);
+      live=cs.map(c=>{const j=J(c);if(!j||!c.from||!c.to||!c.from.departure)return null;
+        const f=c.from,t=c.to,dp=parseDate(f.departure),dl=Number(f.delay)||0,p2=f.prognosis&&f.prognosis.platform;
+        const stops=mkStops(j.passList,station,dp,dl);
+        if(t.arrival){const ta=parseDate(t.arrival),tr=(t.prognosis&&t.prognosis.arrival)?parseDate(t.prognosis.arrival):new Date(ta.getTime()+(Number(t.delay)||0)*60000);
+          const k=stops.findIndex((s,i)=>i>0&&same(s.n,dest));const e={n:k>0?stops[k].n:dest,planned:ta,real:tr};if(k>0)stops[k]=e;else stops.push(e)}
+        return{line:lineLabel(j),dest:j.to,planned:dp,delay:dl,pf:f.platform,newPf:(f.platform&&p2&&p2!==f.platform)?p2:null,stops,hasPass:true,conn:true}}).filter(Boolean);
+    }else{
+      const r=await fetch(`${API}/stationboard?id=${encodeURIComponent(id)}&limit=40&transportations%5B%5D=train`);
+      if(!r.ok)throw new Error("HTTP "+r.status);
+      const sb=(await r.json()).stationboard||[];
+      raw=sb.slice(0,8).map(x=>({cat:x.category,num:x.number,name:x.name,to:x.to}));
+      rawFull=JSON.stringify(sb.slice(0,2).map(x=>({category:x.category,number:x.number,name:x.name,to:x.to,operator:x.operator,stop:x.stop,passList:(x.passList||[]).slice(0,3)})),null,1);
+      live=sb.filter(x=>x.stop&&x.stop.departure).map(x=>{
+        const s=x.stop,p2=s.prognosis&&s.prognosis.platform,dp=parseDate(s.departure),dl=Number(s.delay)||0;
+        return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops:mkStops(x.passList,station,dp,dl),hasPass:(x.passList||[]).length>0}});
+    }
     updated=new Date();
   }catch(e){error="Impossible de charger les horaires CFF. Vérifie ta connexion, ou passe en démo dans les réglages.";console.error(e)}
   loading=false;render();
 }
 function towards(d){
-  if(!dest||dest===station)return true;
+  if(d.conn||!dest||dest===station)return true;
   if(d.stops.length>1&&d.hasPass!==false)return d.stops.slice(1).some(s=>same(s.n,dest));
   const a=STATIONS.findIndex(s=>s.n===station),b=STATIONS.findIndex(s=>s.n===dest);
   return norm(d.dest).includes(b>a?"evian":"coppet");
@@ -207,7 +230,7 @@ function render(){
     const real=new Date(d.planned.getTime()+d.delay*60000),lv=src==="live";
     const arr=(dest&&dest!==station)?d.stops.slice(1).find(s=>same(s.n,dest)):null,am=arr?Math.round((arr.real-arr.planned)/60000):0;
     return `<div class="dep" data-i="${i}"><div class="time ${d.delay?"late":""}">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
-     <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="background:${LINES[d.line].color}">${esc(d.line)}</span>${d.pf?"Voie "+esc(d.pf):""}</div></div>
+     <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="background:${LINES[d.line].color}">${esc(d.line)}</span>${[d.pf?"Voie "+esc(d.pf):"",dayTag(real)].filter(Boolean).join(" · ")}</div></div>
      ${d.delay?`<span class="badge b-late">+${d.delay} min</span>`:`<span class="badge b-ok">À l'heure</span>`}
      ${arr?`<div class="arr">Arrivée à ${esc(dest)} à <b class="${am>0?"late":""}">${fmt(arr.real)}</b>${am>0?` <span class="late">(+${am} min)</span>`:""}</div>`:""}
      ${d.delay?`<div class="alert">${lv?`Retard de ${d.delay} min annoncé par les CFF`:`Retard de ${d.delay} min (exemple de démo)`}</div>`:""}
@@ -242,7 +265,7 @@ const groups=`<optgroup label="Suisse">${opt("CH")}</optgroup><optgroup label="F
 $("stationSelect").innerHTML=groups;$("destSelect").innerHTML=`<option value="">Toutes directions</option>`+groups;
 $("stationSelect").value=station;$("destSelect").value=dest;
 $("stationSelect").onchange=e=>{station=e.target.value;store.set("station",station);if(dest===station){dest="";store.set("dest","");$("destSelect").value=""}filter="all";live=[];load()};
-$("destSelect").onchange=e=>{dest=e.target.value;store.set("dest",dest);render()};
+$("destSelect").onchange=e=>{dest=e.target.value;store.set("dest",dest);live=[];load()};
 $("swapBtn").onclick=()=>{if(!dest){toast("Choisis d'abord une destination.");return}[station,dest]=[dest,station];store.set("station",station);store.set("dest",dest);$("stationSelect").value=station;$("destSelect").value=dest;live=[];load()};
 
 // ---- Position : gare la plus proche + pays ----
