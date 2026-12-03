@@ -1,0 +1,16 @@
+{
+  "name": "Léman Express",
+  "short_name": "Léman",
+  "description": "Horaires et signalements en direct du Léman Express",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b2a3b",
+  "theme_color": "#0b2a3b",
+  "lang": "fr",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

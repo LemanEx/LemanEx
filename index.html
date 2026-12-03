@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Léman Express</title>
+<meta name="theme-color" content="#0b2a3b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Léman">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+:root{
+  --lac:#0b2a3b; --lac2:#12384d; --brume:#eaf1f4; --craie:#ffffff;
+  --encre:#10222d; --gris:#6b7f8b; --retard:#f2a100; --supprime:#d93a3a; --ok:#1f9d6b; --accent:#33b5e5;
+  --radius:18px;
+}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;background:var(--lac);color:var(--craie);
+  padding-top:env(safe-area-inset-top);overflow:hidden}
+#app{height:100%;display:flex;flex-direction:column;max-width:560px;margin:0 auto}
+header{padding:18px 20px 14px}
+.top{display:flex;justify-content:space-between;align-items:center}
+.brand{font-size:15px;color:#9fc3d4;letter-spacing:.02em}
+#clock{font-variant-numeric:tabular-nums;font-size:15px;color:#9fc3d4}
+.station{display:flex;align-items:center;gap:10px;margin:14px 0 4px}
+h1{font-size:34px;line-height:1.05;font-weight:700;letter-spacing:-.02em}
+.sub{color:#9fc3d4;font-size:14px;margin-top:4px}
+.row-actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.pill{border:1px solid #2c566d;background:transparent;color:var(--craie);padding:9px 14px;border-radius:999px;font-size:14px;font-family:inherit}
+.pill.on{background:var(--accent);border-color:var(--accent);color:#04202d;font-weight:600}
+select.pill{appearance:none;background:var(--lac2)}
+main{flex:1;overflow-y:auto;background:var(--brume);color:var(--encre);border-radius:26px 26px 0 0;padding:18px 14px 110px}
+.view{display:none}.view.active{display:block}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 4px 14px}
+.chip{flex:none;border:0;background:#fff;color:var(--encre);padding:8px 14px;border-radius:999px;font-weight:600;font-size:14px;font-family:inherit;box-shadow:0 1px 0 #d4e0e6}
+.chip.on{background:var(--lac);color:#fff}
+.dep{display:grid;grid-template-columns:62px 1fr auto;align-items:center;gap:12px;background:var(--craie);padding:14px;border-radius:var(--radius);margin-bottom:10px}
+.time{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.time s{display:block;font-size:12px;font-weight:500;color:var(--gris)}
+.dest{font-weight:600;font-size:16px}
+.meta{font-size:13px;color:var(--gris);margin-top:2px}
+.line{display:inline-block;min-width:34px;text-align:center;font-weight:800;font-size:13px;color:#fff;padding:3px 7px;border-radius:7px;margin-right:6px}
+.badge{font-size:13px;font-weight:700;padding:6px 10px;border-radius:999px;white-space:nowrap}
+.b-ok{background:#dff5ec;color:var(--ok)}
+.b-late{background:#fff0cc;color:#9a6500}
+.b-off{background:#fde0e0;color:var(--supprime)}
+.dep.off .time,.dep.off .dest{text-decoration:line-through;text-decoration-thickness:2px;color:#9aa9b2}
+.empty{text-align:center;color:var(--gris);padding:40px 20px}
+.card{background:#fff;border-radius:var(--radius);padding:18px;margin-bottom:12px}
+.card h2{font-size:18px;margin-bottom:6px}
+.card p{color:var(--gris);font-size:14px;line-height:1.5}
+.line-opt{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-top:1px solid #e3ecf0}
+.line-opt:first-of-type{border-top:0}
+input[type=checkbox]{width:44px;height:26px;appearance:none;background:#c8d6dd;border-radius:999px;position:relative;transition:.2s}
+input[type=checkbox]::after{content:"";position:absolute;width:20px;height:20px;border-radius:50%;background:#fff;top:3px;left:3px;transition:.2s}
+input[type=checkbox]:checked{background:var(--ok)}
+input[type=checkbox]:checked::after{left:21px}
+nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:560px;background:#fff;display:grid;grid-template-columns:1fr 1fr 78px 1fr 1fr;
+  padding:8px 6px calc(8px + env(safe-area-inset-bottom));border-top:1px solid #dbe6eb;align-items:end}
+nav button{border:0;background:none;font-family:inherit;color:var(--gris);font-size:11px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:3px}
+nav button svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav button.active{color:var(--lac);font-weight:700}
+#fab{width:64px;height:64px;border-radius:50%;background:var(--supprime);color:#fff;margin:-30px auto 0;box-shadow:0 8px 20px rgba(217,58,58,.4);border:4px solid #fff;font-size:11px;font-weight:700;justify-content:center}
+#fab svg{width:24px;height:24px}
+.sheet-bg{position:fixed;inset:0;background:rgba(5,20,28,.55);display:none;align-items:flex-end;justify-content:center;z-index:10}
+.sheet-bg.open{display:flex}
+.sheet{background:#fff;color:var(--encre);width:100%;max-width:560px;border-radius:26px 26px 0 0;padding:22px 20px calc(24px + env(safe-area-inset-bottom));animation:up .25s ease}
+@keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+.sheet h2{font-size:22px;margin-bottom:4px}
+.sheet p{color:var(--gris);font-size:14px;margin-bottom:14px}
+.choice{display:flex;align-items:center;gap:14px;width:100%;text-align:left;border:1.5px solid #d4e0e6;background:#fff;border-radius:14px;padding:14px;margin-bottom:10px;font-family:inherit;font-size:16px;font-weight:600;color:var(--encre)}
+.choice i{width:12px;height:12px;border-radius:50%}
+.close{margin-top:4px;width:100%;border:0;background:none;color:var(--gris);font-size:15px;padding:10px;font-family:inherit}
+@media (prefers-reduced-motion:reduce){.sheet{animation:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="top"><span class="brand">Léman Express</span><span id="clock"></span></div>
+    <div class="station">
+      <div>
+        <h1 id="stationName">Annemasse</h1>
+        <div class="sub" id="stationSub">Prochains départs · données de démo</div>
+      </div>
+    </div>
+    <div class="row-actions">
+      <select class="pill" id="stationSelect" aria-label="Choisir une gare"></select>
+      <button class="pill" id="locBtn">Ma position</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="view active" id="v-horaires">
+      <div class="chips" id="chips"></div>
+      <div id="list"></div>
+    </section>
+    <section class="view" id="v-itineraire">
+      <div class="card"><h2>Itinéraire</h2><p>Ta gare de départ est déjà choisie. Tu n'auras qu'à saisir la destination. Cet écran sera branché à l'API des horaires dans une prochaine étape.</p></div>
+    </section>
+    <section class="view" id="v-chat">
+      <div class="card"><h2>Chat général</h2><p>Les voyageurs s'y informent en direct. Les messages signalés comme faux seront modérés. À venir.</p></div>
+    </section>
+    <section class="view" id="v-reglages">
+      <div class="card"><h2>Lignes suivies</h2><p>Tu ne seras alerté que pour les lignes cochées.</p><div id="lineOpts"></div></div>
+      <div class="card"><h2>Notifications</h2><p>Les alertes personnalisées à ta gare et à ton heure seront activées ici. À venir.</p></div>
+    </section>
+  </main>
+
+  <nav>
+    <button class="active" data-v="horaires"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Horaires</button>
+    <button data-v="itineraire"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H14a3 3 0 0 1 0 6h-4a3 3 0 0 0 0 6h5.5"/></svg>Itinéraire</button>
+    <button id="fab" aria-label="Faire un signalement"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z"/><path d="M12 10v5M12 17.5v.5"/></svg>Signaler</button>
+    <button data-v="chat"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</button>
+    <button data-v="reglages"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>Réglages</button>
+  </nav>
+</div>
+
+<div class="sheet-bg" id="sheetBg">
+  <div class="sheet" role="dialog" aria-modal="true">
+    <h2>Que se passe-t-il ?</h2>
+    <p>Étape 1 sur 4. Ensuite : gare, train, cause.</p>
+    <button class="choice"><i style="background:var(--retard)"></i>Retard</button>
+    <button class="choice"><i style="background:var(--supprime)"></i>Train supprimé</button>
+    <button class="choice"><i style="background:var(--gris)"></i>Autre</button>
+    <button class="close" id="closeSheet">Annuler</button>
+  </div>
+</div>
+
+<script>
+// ---- Données de démonstration (on les remplacera par les vraies API) ----
+const LINES = {L1:"#e2001a",L2:"#7b2d8e",L3:"#0072bc",L4:"#00a651",L5:"#f39200"};
+const STATIONS = [
+  {n:"Annemasse",lat:46.1957,lon:6.2354},
+  {n:"Genève-Cornavin",lat:46.2104,lon:6.1424},
+  {n:"Genève-Eaux-Vives",lat:46.2,lon:6.1639},
+  {n:"Thonon-les-Bains",lat:46.4003,lon:6.3293},
+  {n:"Évian-les-Bains",lat:46.4007,lon:6.5856},
+  {n:"La Roche-sur-Foron",lat:46.0707,lon:6.3086},
+];
+const DESTS = [["L1","Coppet"],["L2","Évian-les-Bains"],["L3","Saint-Gervais"],["L4","Genève-Cornavin"],["L5","Annecy"]];
+
+let station = STATIONS[0].n;
+let filter = "all";
+const followed = JSON.parse(localStorage.getItem("followed") || "null") || Object.keys(LINES);
+
+function pad(n){return String(n).padStart(2,"0")}
+function fmt(d){return pad(d.getHours())+":"+pad(d.getMinutes())}
+
+function makeDepartures(){
+  const now = new Date(), out = [];
+  let t = new Date(now.getTime()+4*60000);
+  for(let i=0;i<10;i++){
+    const [line,dest] = DESTS[(i*3+station.length)%DESTS.length];
+    const planned = new Date(t);
+    let delay = 0, off = false;
+    if(i===2) delay = 5;
+    if(i===4) off = true;
+    if(i===6) delay = 12;
+    out.push({line,dest,planned,delay,off,quai:(i%4)+1});
+    t = new Date(t.getTime()+(7+(i*5)%9)*60000);
+  }
+  return out;
+}
+
+function render(){
+  document.getElementById("stationName").textContent = station;
+  const lines = ["all",...Object.keys(LINES)];
+  document.getElementById("chips").innerHTML = lines.map(l =>
+    `<button class="chip ${filter===l?"on":""}" data-l="${l}">${l==="all"?"Toutes":l}</button>`).join("");
+  const deps = makeDepartures().filter(d => filter==="all" ? true : d.line===filter);
+  document.getElementById("list").innerHTML = deps.length ? deps.map(d=>{
+    const real = new Date(d.planned.getTime()+d.delay*60000);
+    const badge = d.off ? `<span class="badge b-off">Supprimé</span>`
+      : d.delay ? `<span class="badge b-late">+${d.delay} min</span>`
+      : `<span class="badge b-ok">À l'heure</span>`;
+    return `<div class="dep ${d.off?"off":""}">
+      <div class="time">${fmt(real)}${d.delay&&!d.off?`<s>${fmt(d.planned)}</s>`:""}</div>
+      <div><div class="dest">${d.dest}</div>
+      <div class="meta"><span class="line" style="background:${LINES[d.line]}">${d.line}</span>Voie ${d.quai}</div></div>
+      ${badge}</div>`;
+  }).join("") : `<div class="empty">Aucun train pour cette ligne dans l'intervalle.</div>`;
+}
+
+document.getElementById("chips").addEventListener("click",e=>{
+  const b=e.target.closest(".chip"); if(!b) return; filter=b.dataset.l; render();
+});
+
+// sélecteur de gare
+const sel = document.getElementById("stationSelect");
+sel.innerHTML = STATIONS.map(s=>`<option>${s.n}</option>`).join("");
+sel.onchange = ()=>{station=sel.value;render()};
+
+// gare la plus proche
+document.getElementById("locBtn").onclick = ()=>{
+  if(!navigator.geolocation){alert("Localisation indisponible sur cet appareil.");return}
+  navigator.geolocation.getCurrentPosition(p=>{
+    const {latitude:la,longitude:lo}=p.coords;
+    const d=s=>(s.lat-la)**2+((s.lon-lo)*0.7)**2;
+    station=[...STATIONS].sort((a,b)=>d(a)-d(b))[0].n; sel.value=station; render();
+  },()=>alert("Autorise la localisation pour trouver ta gare."));
+};
+
+// réglages : lignes suivies
+document.getElementById("lineOpts").innerHTML = Object.keys(LINES).map(l=>
+  `<label class="line-opt"><span><span class="line" style="background:${LINES[l]}">${l}</span></span>
+   <input type="checkbox" data-l="${l}" ${followed.includes(l)?"checked":""}></label>`).join("");
+document.getElementById("lineOpts").addEventListener("change",()=>{
+  const on=[...document.querySelectorAll("#lineOpts input:checked")].map(i=>i.dataset.l);
+  localStorage.setItem("followed",JSON.stringify(on));
+});
+
+// navigation
+document.querySelectorAll("nav button[data-v]").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active"));
+  b.classList.add("active");
+  document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
+  document.getElementById("v-"+b.dataset.v).classList.add("active");
+});
+
+// feuille de signalement
+const bg=document.getElementById("sheetBg");
+document.getElementById("fab").onclick=()=>bg.classList.add("open");
+document.getElementById("closeSheet").onclick=()=>bg.classList.remove("open");
+bg.onclick=e=>{if(e.target===bg)bg.classList.remove("open")};
+
+// horloge
+function tick(){document.getElementById("clock").textContent=fmt(new Date())}
+tick();setInterval(tick,15000);
+render();
+
+// service worker (nécessaire pour l'installation)
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
