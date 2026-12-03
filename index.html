@@ -72,7 +72,7 @@ nav button.active{color:var(--ink);font-weight:700}
  <header>
   <div class="top"><span>Léman Express</span><span id="clock"></span></div>
   <h1 id="stationName">Annemasse</h1>
-  <div class="sub">Prochains départs · données de démonstration</div>
+  <div class="sub" id="sub">Prochains départs · données de démonstration</div>
   <div class="row-actions"><select class="pill" id="stationSelect" aria-label="Choisir une gare"></select><button class="pill" id="locBtn">Ma position</button></div>
  </header>
  <main>
@@ -85,6 +85,8 @@ nav button.active{color:var(--ink);font-weight:700}
     <div class="row-actions" id="themeBtns"><button class="pill" data-t="auto">Auto</button><button class="pill" data-t="neutral">Neutre</button><button class="pill" data-t="fr">France</button><button class="pill" data-t="ch">Suisse</button></div></div>
    <div class="card"><h2>Apparence</h2><p>Clair, sombre, ou selon ton téléphone.</p>
     <div class="row-actions" id="modeBtns"><button class="pill" data-m="auto">Auto</button><button class="pill" data-m="light">Clair</button><button class="pill" data-m="dark">Sombre</button></div></div>
+   <div class="card"><h2>Source des horaires</h2><p>Direct : vrais horaires CFF (ligne L1). Démo : horaires inventés pour tester.</p>
+    <div class="row-actions" id="srcBtns"><button class="pill" data-s="live">Direct (CFF)</button><button class="pill" data-s="demo">Démo</button></div></div>
    <div class="card"><h2>Notifications</h2><p>Alertes personnalisées à ta gare et à ton heure. À venir.</p></div>
   </section>
  </main>
@@ -119,20 +121,57 @@ function demoDeps(){
     }}));
   return out.sort((a,b)=>a.planned-b.planned);
 }
+const API="https://transport.opendata.ch/v1";
+let src=store.get("src","live"),live=[],raw=[],error=null,loading=false,updated=null;
+const norm=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+const parseDate=s=>new Date(s.replace(/([+-]\d\d)(\d\d)$/,"$1:$2"));
+function lineLabel(x){
+  const c=[(x.category||"")+(x.number||""),x.name||"",x.number||""].map(s=>String(s).replace(/\s+/g,""));
+  return c.find(s=>/^[A-Za-z]{1,3}\d{1,2}$/.test(s))||"?";
+}
+async function resolveId(name){
+  const ids=store.get("ids",{});if(ids[name])return ids[name];
+  const r=await fetch(`${API}/locations?query=${encodeURIComponent(name)}&type=station`),j=await r.json();
+  const l=(j.stations||[]).filter(s=>s.id),t=l.filter(s=>s.icon==="train");
+  const s=t.find(s=>norm(s.name).includes(norm(name)))||t[0]||l[0];
+  if(!s)throw new Error("gare introuvable");ids[name]=s.id;store.set("ids",ids);return s.id;
+}
+async function load(){
+  if(src==="demo"){render();return}
+  loading=!live.length;error=null;render();
+  try{
+    const id=await resolveId(station);
+    const r=await fetch(`${API}/stationboard?id=${encodeURIComponent(id)}&limit=40&transportations%5B%5D=train`);
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    const sb=(await r.json()).stationboard||[];
+    raw=sb.slice(0,8).map(x=>({cat:x.category,num:x.number,name:x.name,to:x.to}));
+    live=sb.filter(x=>x.stop&&x.stop.departure).map(x=>{const s=x.stop,p2=s.prognosis&&s.prognosis.platform;
+      return{line:lineLabel(x),dest:x.to,planned:parseDate(s.departure),delay:Number(s.delay)||0,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null}});
+    updated=new Date();
+  }catch(e){error="Impossible de charger les horaires CFF. Vérifie ta connexion, ou passe en démo dans les réglages.";console.error(e)}
+  loading=false;render();
+}
 function render(){
   $("stationName").textContent=station;
-  const fol=getFollowed(), all=demoDeps().filter(d=>fol.includes(d.line)), lines=[...new Set(all.map(d=>d.line))];
-  if(filter!=="all"&&!lines.includes(filter)) filter="all";
+  $("sub").textContent=src==="live"?"Prochains départs · L1 en direct (CFF)":"Prochains départs · données de démonstration";
+  const fol=getFollowed(),pool=src==="demo"?demoDeps():live,all=pool.filter(d=>LINES[d.line]&&fol.includes(d.line)),lines=[...new Set(all.map(d=>d.line))];
+  if(filter!=="all"&&!lines.includes(filter))filter="all";
   $("chips").innerHTML=lines.length>1?["all",...lines].map(l=>`<button class="chip ${filter===l?"on":""}" data-l="${l}">${l==="all"?"Toutes":l}</button>`).join(""):"";
+  const L=$("list");
+  if(src==="live"&&loading){L.innerHTML=`<div class="empty">Chargement des horaires…</div>`;return}
+  if(src==="live"&&error&&!live.length){L.innerHTML=`<div class="empty">${esc(error)}</div>`;return}
   const shown=all.filter(d=>filter==="all"||d.line===filter);
-  $("list").innerHTML=(shown.length?shown.map(d=>{
-    const real=new Date(d.planned.getTime()+d.delay*60000);
+  let body;
+  if(shown.length)body=shown.slice(0,15).map(d=>{
+    const real=new Date(d.planned.getTime()+d.delay*60000),live_=src==="live";
     return `<div class="dep"><div class="time">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
-     <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line">${esc(d.line)}</span>Voie ${d.pf}</div></div>
+     <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="background:${LINES[d.line].color}">${esc(d.line)}</span>${d.pf?"Voie "+esc(d.pf):""}</div></div>
      ${d.delay?`<span class="badge b-late">+${d.delay} min</span>`:`<span class="badge b-ok">À l'heure</span>`}
-     ${d.delay?`<div class="alert">Retard de ${d.delay} min (exemple de démonstration, pas une vraie annonce)</div>`:""}</div>`}).join("")
-   :`<div class="empty">Aucun train affiché. Vérifie les lignes cochées dans les réglages.</div>`)
-   +`<div class="foot">Horaires de démonstration : aucune source réelle pour l'instant.</div>`;
+     ${d.delay?`<div class="alert">${live_?`Retard de ${d.delay} min annoncé par les CFF`:`Retard de ${d.delay} min (exemple de démo, pas une vraie annonce)`}</div>`:""}
+     ${d.newPf?`<div class="alert">Changement de voie : ${esc(d.pf)} → ${esc(d.newPf)} (annonce CFF)</div>`:""}</div>`}).join("");
+  else if(src==="live"&&live.length)body=`<div class="empty">Aucun train identifié comme L1 parmi les trains reçus.<br>Champs reçus (catégorie · numéro · nom · direction) :<br><small>${raw.map(r=>esc([r.cat,r.num,r.name,r.to].join(" · "))).join("<br>")}</small></div>`;
+  else body=`<div class="empty">Aucun train affiché. Vérifie les lignes cochées dans les réglages.</div>`;
+  L.innerHTML=body+`<div class="foot">${src==="live"?"Source : CFF / opentransportdata.swiss, via transport.opendata.ch."+(updated?"<br>Mis à jour à "+fmt(updated):""):"Horaires de démonstration : aucune source réelle."}</div>`;
 }
 $("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(b){filter=b.dataset.l;render()}});
 
@@ -140,7 +179,7 @@ $("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(b){
 const grp=c=>STATIONS.filter(s=>s.c===c).map(s=>`<option>${esc(s.n)}</option>`).join("");
 $("stationSelect").innerHTML=`<optgroup label="Suisse">${grp("CH")}</optgroup><optgroup label="France">${grp("FR")}</optgroup>`;
 $("stationSelect").value=station;
-$("stationSelect").onchange=e=>{station=e.target.value;store.set("station",station);filter="all";render()};
+$("stationSelect").onchange=e=>{station=e.target.value;store.set("station",station);filter="all";live=[];load()};
 
 // ---- Position : gare la plus proche + pays ----
 function locate(silent){
@@ -150,7 +189,7 @@ function locate(silent){
     const near=[...STATIONS].sort((a,b)=>dist(a)-dist(b))[0], far=dist(near)>25;
     store.set("geoCountry",far?null:near.c);applyTheme();
     if(far){if(!silent)toast("Aucune gare Léman Express à moins de 25 km.");return}
-    if(!silent){station=near.n;store.set("station",station);$("stationSelect").value=station;filter="all";render()}
+    if(!silent){station=near.n;store.set("station",station);$("stationSelect").value=station;filter="all";live=[];load()}
   },err=>{if(!silent)toast(err.code===1?"Localisation refusée : autorise-la dans le navigateur.":"Position indisponible.")},{timeout:10000,maximumAge:60000});
 }
 $("locBtn").onclick=()=>locate(false);
@@ -171,7 +210,7 @@ $("modeBtns").onclick=e=>{const b=e.target.closest("[data-m]");if(!b)return;stor
 
 // ---- Réglages : lignes suivies ----
 const fol0=getFollowed();
-$("lineOpts").innerHTML=Object.keys(LINES).map(l=>`<label class="line-opt"><span><span class="line">${l}</span>${esc(LINES[l].ends.join(" ⇄ "))}</span>
+$("lineOpts").innerHTML=Object.keys(LINES).map(l=>`<label class="line-opt"><span><span class="line" style="background:${LINES[l].color}">${l}</span>${esc(LINES[l].ends.join(" ⇄ "))}</span>
  <input type="checkbox" data-l="${l}" ${fol0.includes(l)?"checked":""}></label>`).join("");
 $("lineOpts").addEventListener("change",()=>{store.set("followed",[...document.querySelectorAll("#lineOpts input:checked")].map(i=>i.dataset.l));render()});
 
@@ -183,7 +222,9 @@ const bg=$("sheetBg");$("fab").onclick=()=>bg.classList.add("open");$("closeShee
 bg.onclick=e=>{if(e.target===bg)bg.classList.remove("open")};
 function tick(){$("clock").textContent=fmt(new Date())}
 tick();setInterval(()=>{tick();render()},30000);
-applyTheme();render();
+function applySrc(){document.querySelectorAll("#srcBtns .pill").forEach(b=>b.classList.toggle("cur",b.dataset.s===src))}
+$("srcBtns").onclick=e=>{const b=e.target.closest("[data-s]");if(!b)return;src=b.dataset.s;store.set("src",src);applySrc();live=[];load()};
+applyTheme();applySrc();load();setInterval(load,60000);
 if(navigator.permissions)navigator.permissions.query({name:"geolocation"}).then(r=>{if(r.state==="granted")locate(true)}).catch(()=>{});
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
