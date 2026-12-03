@@ -65,6 +65,25 @@ nav button.active{color:var(--ink);font-weight:700}
 .choice i{width:12px;height:12px;border-radius:50%}
 .close{width:100%;border:0;background:none;color:var(--muted);font-size:15px;padding:10px;font-family:inherit}
 #toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:#10222d;color:#fff;padding:11px 16px;border-radius:12px;font-size:14px;display:none;z-index:20;max-width:90%}
+.route{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:end;margin-top:14px}
+.route label span{display:block;font-size:12px;opacity:.85;margin:0 0 4px 6px}.route .pill{width:100%;text-overflow:ellipsis}
+.swap{border:1px solid rgba(255,255,255,.4);background:rgba(8,20,32,.42);backdrop-filter:blur(6px);color:#fff;width:40px;height:40px;border-radius:50%;font-size:18px}
+.dep{cursor:pointer;transition:transform .12s}.dep:active{transform:scale(.985)}
+.arr{grid-column:1/-1;font-size:14px;color:var(--muted);border-top:1px dashed var(--line);padding-top:9px}.arr b{color:var(--ink);font-size:15px}
+.late{color:#e5484d}.time.late{color:#e5484d}
+#det{max-height:88vh;overflow-y:auto}
+.dh{display:flex;align-items:center;gap:12px;margin-bottom:6px}.dh b{font-size:19px;display:block}.dh small{color:var(--muted);font-size:13px}
+.tl{margin:14px 0 6px 10px;--lc:#e2001a}
+.stop{position:relative;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0 12px 26px;font-size:16px}
+.stop::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:2px;background:var(--lc);transform:translateX(3px)}
+.stop:first-child::before{top:50%}.stop:last-child::before{bottom:50%}
+.stop::after{content:"";position:absolute;left:-2px;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:50%;background:var(--card);border:3px solid var(--lc)}
+.stop.target{font-weight:700;background:linear-gradient(90deg,transparent,rgba(127,127,127,.12));border-radius:10px}
+.stop.target::after{background:var(--lc)}
+.stop em{display:block;font-style:normal;font-size:12px;font-weight:600;color:var(--lc)}
+.st{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}.st small{font-size:12px;font-weight:700}
+details.passed{opacity:.45;margin-bottom:4px;font-size:14px}details.passed summary{padding:6px 0 6px 26px;cursor:pointer}
+details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
 </style>
 </head>
 <body>
@@ -73,7 +92,10 @@ nav button.active{color:var(--ink);font-weight:700}
   <div class="top"><span>Léman Express</span><span id="clock"></span></div>
   <h1 id="stationName">Annemasse</h1>
   <div class="sub" id="sub">Prochains départs · données de démonstration</div>
-  <div class="row-actions"><select class="pill" id="stationSelect" aria-label="Choisir une gare"></select><button class="pill" id="locBtn">Ma position</button></div>
+  <div class="route"><label><span>De</span><select class="pill" id="stationSelect" aria-label="Gare de départ"></select></label>
+   <button class="swap" id="swapBtn" aria-label="Inverser le trajet">⇄</button>
+   <label><span>Vers</span><select class="pill" id="destSelect" aria-label="Gare d'arrivée"></select></label></div>
+  <div class="row-actions"><button class="pill" id="locBtn">Ma position</button></div>
  </header>
  <main>
   <section class="view active" id="v-horaires"><div class="chips" id="chips"></div><div id="list"></div></section>
@@ -87,6 +109,7 @@ nav button.active{color:var(--ink);font-weight:700}
     <div class="row-actions" id="modeBtns"><button class="pill" data-m="auto">Auto</button><button class="pill" data-m="light">Clair</button><button class="pill" data-m="dark">Sombre</button></div></div>
    <div class="card"><h2>Source des horaires</h2><p>Direct : vrais horaires CFF (ligne L1). Démo : horaires inventés pour tester.</p>
     <div class="row-actions" id="srcBtns"><button class="pill" data-s="live">Direct (CFF)</button><button class="pill" data-s="demo">Démo</button></div></div>
+   <div class="card"><h2>Diagnostic</h2><p>Copie les données brutes reçues de l'API, pour vérifier que tout est bien lu.</p><button class="pill" id="diagBtn">Copier le diagnostic</button></div>
    <div class="card"><h2>Notifications</h2><p>Alertes personnalisées à ta gare et à ton heure. À venir.</p></div>
   </section>
  </main>
@@ -100,6 +123,7 @@ nav button.active{color:var(--ink);font-weight:700}
 </div>
 <div class="sheet-bg" id="sheetBg"><div class="sheet" role="dialog" aria-modal="true"><h2>Que se passe-t-il ?</h2><p>Étape 1 sur 4. Ensuite : gare, train, cause.</p>
  <button class="choice"><i style="background:#f2a100"></i>Retard</button><button class="choice"><i style="background:#d93a3a"></i>Train supprimé</button><button class="choice"><i style="background:#8a9ba5"></i>Autre</button><button class="close" id="closeSheet">Annuler</button></div></div>
+<div class="sheet-bg" id="detBg"><div class="sheet" id="det"></div></div>
 <div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -111,19 +135,24 @@ let station=store.get("station","Annemasse"), filter="all";
 if(!STATIONS.some(s=>s.n===station)) station="Annemasse";
 const getFollowed=()=>store.get("followed",Object.keys(LINES));
 
-// ---- Départs de démonstration (seront remplacés par de vraies données) ----
+// ---- Départs de démonstration (avec arrêts intermédiaires) ----
 function demoDeps(){
-  const st=STATIONS.find(s=>s.n===station), now=Date.now(), seed=[...station].reduce((a,c)=>a+c.charCodeAt(0),0), out=[];
-  st.lines.forEach((l,i)=>LINES[l].ends.filter(e=>e!==station).forEach((dest,k)=>{
-    for(let n=0;n<4;n++){
-      const m=2+(seed+i*11+k*7)%20+n*LINES[l].freq, d=((seed+i+k+n)%7===0)?5:((seed+i*3+n)%11===0)?12:0;
-      if(m<=120) out.push({line:l,dest,planned:new Date(now+m*60000),delay:d,pf:1+(seed+i+k)%4});
+  const i0=STATIONS.findIndex(s=>s.n===station),now=Date.now(),seed=[...station].reduce((a,c)=>a+c.charCodeAt(0),0),out=[];
+  Object.keys(LINES).forEach((l,i)=>LINES[l].ends.filter(e=>e!==station).forEach((dest,k)=>{
+    const step=dest===LINES[l].ends[1]?1:-1;
+    for(let n=0;n<5;n++){
+      const m=2+(seed+i*11+k*7)%20+n*LINES[l].freq,d=((seed+i+k+n)%7===0)?5:((seed+i*3+n)%11===0)?12:0;
+      if(m>150)continue;
+      const t=now+m*60000,stops=[];
+      for(let j=i0,q=0;j>=0&&j<STATIONS.length;j+=step,q++){const p=new Date(t+q*180000);stops.push({n:STATIONS[j].n,planned:p,real:new Date(p.getTime()+d*60000)})}
+      out.push({line:l,dest,planned:new Date(t),delay:d,pf:1+(seed+k)%4,stops});
     }}));
   return out.sort((a,b)=>a.planned-b.planned);
 }
 const API="https://transport.opendata.ch/v1";
-let src=store.get("src","live"),live=[],raw=[],error=null,loading=false,updated=null;
-const norm=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+let src=store.get("src","live"),live=[],raw=[],rawFull="",error=null,loading=false,updated=null,curList=[];
+const norm=s=>String(s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+const same=(a,b)=>{a=norm(a);b=norm(b);return a===b||a.includes(b)||b.includes(a)};
 const parseDate=s=>new Date(s.replace(/([+-]\d\d)(\d\d)$/,"$1:$2"));
 function lineLabel(x){
   const c=[(x.category||"")+(x.number||""),x.name||"",x.number||""].map(s=>String(s).replace(/\s+/g,""));
@@ -145,41 +174,76 @@ async function load(){
     if(!r.ok)throw new Error("HTTP "+r.status);
     const sb=(await r.json()).stationboard||[];
     raw=sb.slice(0,8).map(x=>({cat:x.category,num:x.number,name:x.name,to:x.to}));
-    live=sb.filter(x=>x.stop&&x.stop.departure).map(x=>{const s=x.stop,p2=s.prognosis&&s.prognosis.platform;
-      return{line:lineLabel(x),dest:x.to,planned:parseDate(s.departure),delay:Number(s.delay)||0,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null}});
+    rawFull=JSON.stringify(sb.slice(0,2).map(x=>({category:x.category,number:x.number,name:x.name,to:x.to,operator:x.operator,stop:x.stop,passList:(x.passList||[]).slice(0,3)})),null,1);
+    live=sb.filter(x=>x.stop&&x.stop.departure).map(x=>{
+      const s=x.stop,p2=s.prognosis&&s.prognosis.platform,dp=parseDate(s.departure),dl=Number(s.delay)||0;
+      const stops=(x.passList||[]).filter(c=>c&&(c.arrival||c.departure)).map(c=>{
+        const p=parseDate(c.arrival||c.departure),pr=c.prognosis&&(c.prognosis.arrival||c.prognosis.departure);
+        return{n:(c.station&&c.station.name)||"?",planned:p,real:pr?parseDate(pr):new Date(p.getTime()+(Number(c.delay)||0)*60000)}});
+      if(!stops.length||!same(stops[0].n,station))stops.unshift({n:station,planned:dp,real:new Date(dp.getTime()+dl*60000)});
+      return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops,hasPass:(x.passList||[]).length>0}});
     updated=new Date();
   }catch(e){error="Impossible de charger les horaires CFF. Vérifie ta connexion, ou passe en démo dans les réglages.";console.error(e)}
   loading=false;render();
 }
+function towards(d){
+  if(!dest||dest===station)return true;
+  if(d.stops.length>1&&d.hasPass!==false)return d.stops.slice(1).some(s=>same(s.n,dest));
+  const a=STATIONS.findIndex(s=>s.n===station),b=STATIONS.findIndex(s=>s.n===dest);
+  return norm(d.dest).includes(b>a?"evian":"coppet");
+}
 function render(){
   $("stationName").textContent=station;
-  $("sub").textContent=src==="live"?"Prochains départs · L1 en direct (CFF)":"Prochains départs · données de démonstration";
-  const fol=getFollowed(),pool=src==="demo"?demoDeps():live,all=pool.filter(d=>LINES[d.line]&&fol.includes(d.line)),lines=[...new Set(all.map(d=>d.line))];
+  $("sub").textContent=(dest&&dest!==station?"Vers "+dest:"Toutes directions")+" · "+(src==="live"?"L1 en direct (CFF)":"données de démonstration");
+  const fol=getFollowed(),pool=src==="demo"?demoDeps():live,base=pool.filter(d=>LINES[d.line]&&fol.includes(d.line)),all=base.filter(towards),lines=[...new Set(all.map(d=>d.line))];
   if(filter!=="all"&&!lines.includes(filter))filter="all";
   $("chips").innerHTML=lines.length>1?["all",...lines].map(l=>`<button class="chip ${filter===l?"on":""}" data-l="${l}">${l==="all"?"Toutes":l}</button>`).join(""):"";
   const L=$("list");
   if(src==="live"&&loading){L.innerHTML=`<div class="empty">Chargement des horaires…</div>`;return}
   if(src==="live"&&error&&!live.length){L.innerHTML=`<div class="empty">${esc(error)}</div>`;return}
-  const shown=all.filter(d=>filter==="all"||d.line===filter);
+  curList=all.filter(d=>filter==="all"||d.line===filter).slice(0,15);
   let body;
-  if(shown.length)body=shown.slice(0,15).map(d=>{
-    const real=new Date(d.planned.getTime()+d.delay*60000),live_=src==="live";
-    return `<div class="dep"><div class="time">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
+  if(curList.length)body=curList.map((d,i)=>{
+    const real=new Date(d.planned.getTime()+d.delay*60000),lv=src==="live";
+    const arr=(dest&&dest!==station)?d.stops.slice(1).find(s=>same(s.n,dest)):null,am=arr?Math.round((arr.real-arr.planned)/60000):0;
+    return `<div class="dep" data-i="${i}"><div class="time ${d.delay?"late":""}">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
      <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="background:${LINES[d.line].color}">${esc(d.line)}</span>${d.pf?"Voie "+esc(d.pf):""}</div></div>
      ${d.delay?`<span class="badge b-late">+${d.delay} min</span>`:`<span class="badge b-ok">À l'heure</span>`}
-     ${d.delay?`<div class="alert">${live_?`Retard de ${d.delay} min annoncé par les CFF`:`Retard de ${d.delay} min (exemple de démo, pas une vraie annonce)`}</div>`:""}
+     ${arr?`<div class="arr">Arrivée à ${esc(dest)} à <b class="${am>0?"late":""}">${fmt(arr.real)}</b>${am>0?` <span class="late">(+${am} min)</span>`:""}</div>`:""}
+     ${d.delay?`<div class="alert">${lv?`Retard de ${d.delay} min annoncé par les CFF`:`Retard de ${d.delay} min (exemple de démo)`}</div>`:""}
      ${d.newPf?`<div class="alert">Changement de voie : ${esc(d.pf)} → ${esc(d.newPf)} (annonce CFF)</div>`:""}</div>`}).join("");
-  else if(src==="live"&&live.length)body=`<div class="empty">Aucun train identifié comme L1 parmi les trains reçus.<br>Champs reçus (catégorie · numéro · nom · direction) :<br><small>${raw.map(r=>esc([r.cat,r.num,r.name,r.to].join(" · "))).join("<br>")}</small></div>`;
-  else body=`<div class="empty">Aucun train affiché. Vérifie les lignes cochées dans les réglages.</div>`;
+  else if(src==="live"&&live.length&&!base.length)body=`<div class="empty">Aucun train identifié comme L1 parmi les trains reçus.<br>Champs reçus :<br><small>${raw.map(r=>esc([r.cat,r.num,r.name,r.to].join(" · "))).join("<br>")}</small></div>`;
+  else body=`<div class="empty">Aucun train${dest&&dest!==station?" vers "+esc(dest):""} dans l'intervalle. Vérifie aussi les lignes cochées dans les réglages.</div>`;
   L.innerHTML=body+`<div class="foot">${src==="live"?"Source : CFF / opentransportdata.swiss, via transport.opendata.ch."+(updated?"<br>Mis à jour à "+fmt(updated):""):"Horaires de démonstration : aucune source réelle."}</div>`;
 }
+// ---- Détail d'un train : toutes les gares du parcours ----
+function openDetail(i){
+  const d=curList[i];if(!d)return;
+  let stops=d.stops.slice();
+  if(dest&&dest!==station){const k=stops.findIndex((s,j)=>j>0&&same(s.n,dest));if(k>0)stops=stops.slice(0,k+1)}
+  const now=Date.now(),passed=stops.filter((s,j)=>j<stops.length-1&&s.real.getTime()<now),rest=stops.filter(s=>!passed.includes(s));
+  const row=s=>{const m=Math.round((s.real-s.planned)/60000),tg=dest&&dest!==station&&s!==stops[0]&&same(s.n,dest);
+    return `<div class="stop ${tg?"target":""}"><span>${esc(s.n)}${tg?"<em>Ton arrivée</em>":""}</span><span class="st ${m>0?"late":""}">${fmt(s.real)}${m>0?` <small>(+${m} min)</small>`:""}</span></div>`};
+  const dep=new Date(d.planned.getTime()+d.delay*60000);
+  $("det").innerHTML=`<div class="dh"><span class="line" style="background:${LINES[d.line].color}">${esc(d.line)}</span><div><b>Vers ${esc(d.dest)}</b><small>Départ ${fmt(dep)}${d.delay?" (+"+d.delay+" min)":""}${d.pf?" · Voie "+esc(d.pf):""}</small></div></div>
+   <div class="tl" style="--lc:${LINES[d.line].color}">${passed.length?`<details class="passed"><summary>${passed.length} gare${passed.length>1?"s":""} déjà passée${passed.length>1?"s":""}</summary>${passed.map(row).join("")}</details>`:""}${rest.map(row).join("")}</div>
+   <button class="close" id="closeDet">Fermer</button>`;
+  $("closeDet").onclick=()=>$("detBg").classList.remove("open");$("detBg").classList.add("open");
+}
+$("detBg").onclick=e=>{if(e.target===$("detBg"))$("detBg").classList.remove("open")};
+$("list").addEventListener("click",e=>{const c=e.target.closest(".dep");if(c)openDetail(+c.dataset.i)});
+$("diagBtn").onclick=async()=>{const t=rawFull||"Aucune donnée reçue (mode démo ou erreur).";try{await navigator.clipboard.writeText(t);toast("Diagnostic copié : colle-le dans le chat.")}catch(e){prompt("Copie ce texte :",t)}};
 $("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(b){filter=b.dataset.l;render()}});
 
-// ---- Menu déroulant : gares Léman Express seulement ----
-const grp=c=>STATIONS.filter(s=>s.c===c).map(s=>`<option>${esc(s.n)}</option>`).join("");
-$("stationSelect").innerHTML=`<optgroup label="Suisse">${grp("CH")}</optgroup><optgroup label="France">${grp("FR")}</optgroup>`;
-$("stationSelect").value=station;
-$("stationSelect").onchange=e=>{station=e.target.value;store.set("station",station);filter="all";live=[];load()};
+// ---- Menus déroulants : gares Léman Express (De / Vers) ----
+let dest=store.get("dest","");if(!STATIONS.some(s=>s.n===dest))dest="";
+const opt=c=>STATIONS.filter(s=>s.c===c).map(s=>`<option>${esc(s.n)}</option>`).join("");
+const groups=`<optgroup label="Suisse">${opt("CH")}</optgroup><optgroup label="France">${opt("FR")}</optgroup>`;
+$("stationSelect").innerHTML=groups;$("destSelect").innerHTML=`<option value="">Toutes directions</option>`+groups;
+$("stationSelect").value=station;$("destSelect").value=dest;
+$("stationSelect").onchange=e=>{station=e.target.value;store.set("station",station);if(dest===station){dest="";store.set("dest","");$("destSelect").value=""}filter="all";live=[];load()};
+$("destSelect").onchange=e=>{dest=e.target.value;store.set("dest",dest);render()};
+$("swapBtn").onclick=()=>{if(!dest){toast("Choisis d'abord une destination.");return}[station,dest]=[dest,station];store.set("station",station);store.set("dest",dest);$("stationSelect").value=station;$("destSelect").value=dest;live=[];load()};
 
 // ---- Position : gare la plus proche + pays ----
 function locate(silent){
@@ -189,7 +253,7 @@ function locate(silent){
     const near=[...STATIONS].sort((a,b)=>dist(a)-dist(b))[0], far=dist(near)>25;
     store.set("geoCountry",far?null:near.c);applyTheme();
     if(far){if(!silent)toast("Aucune gare Léman Express à moins de 25 km.");return}
-    if(!silent){station=near.n;store.set("station",station);$("stationSelect").value=station;filter="all";live=[];load()}
+    if(!silent){station=near.n;store.set("station",station);$("stationSelect").value=station;if(dest===station){dest="";store.set("dest","");$("destSelect").value=""}filter="all";live=[];load()}
   },err=>{if(!silent)toast(err.code===1?"Localisation refusée : autorise-la dans le navigateur.":"Position indisponible.")},{timeout:10000,maximumAge:60000});
 }
 $("locBtn").onclick=()=>locate(false);
