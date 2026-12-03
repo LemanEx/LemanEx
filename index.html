@@ -89,6 +89,8 @@ details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
 #dateIn{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0}
 .sk{height:78px;border-radius:18px;margin-bottom:10px;background:linear-gradient(90deg,var(--card) 25%,var(--line) 50%,var(--card) 75%);background-size:200% 100%;animation:sh 1.2s infinite linear}
 @keyframes sh{to{background-position:-200% 0}}@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+.dayban{display:flex;align-items:center;gap:12px;margin:18px 4px 12px;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.dayban::before,.dayban::after{content:"";flex:1;height:1px;background:var(--line)}
 </style>
 </head>
 <body>
@@ -168,6 +170,8 @@ function lineLabel(x){
   if(/^\d{1,3}$/.test(n)&&/^[A-Za-z]{1,3}$/.test(c))return c+n;      // RE33
   const m=String(x.name||"").replace(/\s+/g,"");return /^[A-Za-z]{1,3}\d{1,2}$/.test(m)?m:"?";
 }
+function bannerLabel(d){const t=new Date(),k=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5);
+  if(k===1)return"Demain";const s=d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});return s.charAt(0).toUpperCase()+s.slice(1)}
 function dayTag(d){const t=new Date(),k=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5);
   return k<=0?"":k===1?"demain":d.toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"})}
 function mkStops(pl,origin,dp,dl){
@@ -252,12 +256,12 @@ function render(){
   if(src==="live"&&loading){L.innerHTML=`<div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div>`;return}
   if(src==="live"&&error&&!live.length){L.innerHTML=`<div class="empty">${esc(error)}</div>`;return}
   curList=all.filter(d=>filter==="all"||d.line===filter).slice(0,120);
-  let body;
+  let body,prevDay=ymd(new Date());
   if(curList.length)body=curList.map((d,i)=>{
-    const real=new Date(d.planned.getTime()+d.delay*60000),lv=src==="live";
+    const real=new Date(d.planned.getTime()+d.delay*60000),lv=src==="live",dk=ymd(real),ban=dk!==prevDay?(prevDay=dk,`<div class="dayban">${esc(bannerLabel(real))}</div>`):"";
     const arr=(dest&&dest!==station)?d.stops.slice(1).find(s=>same(s.n,dest)):null,am=arr?Math.round((arr.real-arr.planned)/60000):0;
-    return `<div class="dep" data-i="${i}"><div class="time ${d.delay?"late":""}">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
-     <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="${bub(d.line)}">${esc(d.line)}</span>${[d.pf?"Voie "+esc(d.pf):"",dayTag(real)].filter(Boolean).join(" · ")}</div></div>
+    return ban+`<div class="dep" data-i="${i}"><div class="time ${d.delay?"late":""}">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
+     <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="${bub(d.line)}">${esc(d.line)}</span>${d.pf?"Voie "+esc(d.pf):""}</div></div>
      ${d.delay?`<span class="badge b-late">+${d.delay} min</span>`:`<span class="badge b-ok">À l'heure</span>`}
      ${arr?`<div class="arr">Arrivée à ${esc(dest)} à <b class="${am>0?"late":""}">${fmt(arr.real)}</b>${am>0?` <span class="late">(+${am} min)</span>`:""}</div>`:""}
      ${d.delay?`<div class="alert">${lv?`Retard de ${d.delay} min annoncé par les CFF`:`Retard de ${d.delay} min (exemple de démo)`}</div>`:""}
