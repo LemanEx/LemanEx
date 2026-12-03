@@ -83,6 +83,14 @@ nav button.active{color:var(--lac);font-weight:700}
 .src{grid-column:1/-1;font-size:12px;color:var(--gris)}
 .foot{font-size:12px;color:var(--gris);text-align:center;padding:10px 16px;line-height:1.5}
 .dep{grid-template-columns:70px 1fr auto}
+
+#q{width:100%;border:1.5px solid #d4e0e6;border-radius:14px;padding:13px;font-size:16px;font-family:inherit;margin-bottom:8px}
+#results{max-height:42vh;overflow-y:auto}
+#results button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid #e3ecf0;background:none;padding:13px 4px;font-size:16px;font-family:inherit;color:var(--encre)}
+#toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:#10222d;color:#fff;padding:11px 16px;border-radius:12px;font-size:14px;display:none;z-index:20;max-width:90%}
+html[data-theme=fr]{--lac:#0a2a66;--lac2:#17408f;--accent:#ef4135;--brume:#eef2f9}
+html[data-theme=ch]{--lac:#a5161c;--lac2:#c42a31;--accent:#ffffff;--brume:#f7efef}
+.pill.cur{background:var(--accent);color:#04202d;border-color:var(--accent);font-weight:600}
 </style>
 </head>
 <body>
@@ -96,7 +104,7 @@ nav button.active{color:var(--lac);font-weight:700}
       </div>
     </div>
     <div class="row-actions">
-      <select class="pill" id="stationSelect" aria-label="Choisir une gare"></select>
+      <button class="pill" id="pickBtn">Changer de gare</button>
       <button class="pill" id="locBtn">Ma position</button>
     </div>
   </header>
@@ -114,7 +122,10 @@ nav button.active{color:var(--lac);font-weight:700}
     </section>
     <section class="view" id="v-reglages">
       <div class="card"><h2>Lignes suivies</h2><p>Tu ne seras alerté que pour les lignes cochées.</p><div id="lineOpts"></div></div>
-      <div class="card"><h2>Notifications</h2><p>Les alertes personnalisées à ta gare et à ton heure seront activées ici. À venir.</p></div>
+      <div class="card"><h2>Thème</h2><p>Auto : bleu en France, rouge en Suisse (selon ta position), neutre sinon.</p>
+<div class="row-actions" id="themeBtns"><button class="pill" data-t="auto">Auto</button><button class="pill" data-t="neutral">Neutre</button><button class="pill" data-t="fr">France</button><button class="pill" data-t="ch">Suisse</button></div></div>
+<div class="card"><h2>Diagnostic</h2><p>Affiche les données brutes reçues, utile pour corriger un affichage.</p><button class="pill" id="diagBtn" style="color:var(--encre);border-color:#c8d6dd">Afficher</button><pre id="diag" style="font-size:11px;white-space:pre-wrap;word-break:break-all;margin-top:10px"></pre></div>
+<div class="card"><h2>Notifications</h2><p>Les alertes personnalisées à ta gare et à ton heure seront activées ici. À venir.</p></div>
     </section>
   </main>
 
@@ -138,101 +149,123 @@ nav button.active{color:var(--lac);font-weight:700}
   </div>
 </div>
 
+<div class="sheet-bg" id="pickBg"><div class="sheet"><h2>Choisir une gare</h2><p>Tape le nom d'une gare, en France ou en Suisse.</p>
+<input id="q" placeholder="Ex : Annemasse, Genève, Thonon…" autocomplete="off"><div id="results"></div><button class="close" id="closePick">Fermer</button></div></div>
+<div id="toast"></div>
 <script>
-// ---- Source des horaires : API publique transport.opendata.ch (données CFF / opentransportdata.swiss) ----
+// Source : API transport.opendata.ch (données CFF / opentransportdata.swiss)
 const API="https://transport.opendata.ch/v1";
-const STATIONS=[
- {n:"Annemasse",lat:46.1957,lon:6.2354},{n:"Genève-Cornavin",lat:46.2104,lon:6.1424},
- {n:"Genève-Eaux-Vives",lat:46.2,lon:6.1639},{n:"Thonon-les-Bains",lat:46.4003,lon:6.3293},
- {n:"Evian-les-Bains",lat:46.4007,lon:6.5856},{n:"La Roche-sur-Foron",lat:46.0707,lon:6.3086},
- {n:"Coppet",lat:46.3166,lon:6.1928},{n:"Nyon",lat:46.3845,lon:6.2359}];
-const store={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},
+const store={get:(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k));return v===null?d:v}catch(e){return d}},
              set:(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-let station=store.get("station","Annemasse"), filter="all", deps=[], error=null, loading=true, updated=null;
-let seen=store.get("seen",[]);
 const pad=n=>String(n).padStart(2,"0"), fmt=d=>pad(d.getHours())+":"+pad(d.getMinutes());
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-// l'API renvoie "+0100" ; certains navigateurs veulent "+01:00"
 const parseDate=s=>new Date(s.replace(/([+-]\d\d)(\d\d)$/,"$1:$2"));
+const $=id=>document.getElementById(id);
+let st=store.get("station",null); if(typeof st==="string") st={name:st}; if(!st) st={name:"Annemasse"};
+let filter="all", deps=[], error=null, loading=true, updated=null, raw=[];
+let seen=store.get("seen",[]);
+function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display="none",4000)}
+
+// ---- Nom de ligne : on cherche un motif du type L1, S2, RE33… ----
+function lineLabel(x){
+  const c=[(x.category||"")+(x.number||""),x.name||"",x.number||""].map(s=>String(s).replace(/\s+/g,""));
+  return c.find(s=>/^[A-Za-z]{1,3}\d{1,2}$/.test(s))||String(x.category||"").trim()||"Train";
+}
+const isLex=l=>/^L\d{1,2}$/.test(l);
 
 async function load(){
   loading=deps.length===0; error=null; render();
   try{
-    const url=`${API}/stationboard?station=${encodeURIComponent(station)}&limit=15&transportations%5B%5D=train`;
-    const r=await fetch(url); if(!r.ok) throw new Error("HTTP "+r.status);
-    const j=await r.json();
-    if(j.stationboard&&j.stationboard[0]) console.log("Exemple de réponse API :",j.stationboard[0]);
+    const q=st.id?`id=${encodeURIComponent(st.id)}`:`station=${encodeURIComponent(st.name)}`;
+    const r=await fetch(`${API}/stationboard?${q}&limit=20&transportations%5B%5D=train`);
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    const j=await r.json(); raw=(j.stationboard||[]).slice(0,3);
+    if(j.station&&j.station.name){st.name=j.station.name;st.id=j.station.id;store.set("station",st)}
     deps=(j.stationboard||[]).filter(x=>x.stop&&x.stop.departure).map(x=>{
-      const s=x.stop, pf=s.platform, pf2=s.prognosis&&s.prognosis.platform;
-      return {line:(x.name||((x.category||"")+(x.number||""))).replace(/\s+/g,""),dest:x.to,
-        planned:parseDate(s.departure),delay:Number(s.delay)||0,pf,newPf:(pf&&pf2&&pf2!==pf)?pf2:null};
+      const s=x.stop,pf=s.platform,pf2=s.prognosis&&s.prognosis.platform;
+      return {line:lineLabel(x),dest:x.to,planned:parseDate(s.departure),delay:Number(s.delay)||0,pf,newPf:(pf&&pf2&&pf2!==pf)?pf2:null};
     });
     seen=[...new Set([...seen,...deps.map(d=>d.line)])].sort(); store.set("seen",seen);
     updated=new Date(); renderSettings();
-  }catch(e){ error="Impossible de charger les horaires. Vérifie ta connexion ou réessaie dans un instant."; console.error(e); }
+  }catch(e){error="Impossible de charger les horaires. Vérifie ta connexion ou réessaie.";console.error(e)}
   loading=false; render();
 }
-
 function render(){
-  document.getElementById("stationName").textContent=station;
-  const lines=["all",...new Set(deps.map(d=>d.line))];
-  if(!lines.includes(filter)) filter="all";
-  document.getElementById("chips").innerHTML=lines.length>2?lines.map(l=>
-    `<button class="chip ${filter===l?"on":""}" data-l="${esc(l)}">${l==="all"?"Toutes":esc(l)}</button>`).join(""):"";
-  const list=document.getElementById("list");
+  $("stationName").textContent=st.name;
+  const lines=[...new Set(deps.map(d=>d.line))], hasLex=lines.some(isLex);
+  const opts=[["all","Toutes"],...(hasLex?[["lex","Léman Express"]]:[]),...lines.map(l=>[l,l])];
+  if(!opts.some(o=>o[0]===filter)) filter="all";
+  $("chips").innerHTML=opts.length>2?opts.map(o=>`<button class="chip ${filter===o[0]?"on":""}" data-l="${esc(o[0])}">${esc(o[1])}</button>`).join(""):"";
+  const list=$("list");
   if(loading){list.innerHTML=`<div class="empty">Chargement des horaires…</div>`;return}
   if(error&&!deps.length){list.innerHTML=`<div class="empty">${esc(error)}</div>`;return}
-  const shown=deps.filter(d=>filter==="all"||d.line===filter);
+  const shown=deps.filter(d=>filter==="all"||(filter==="lex"?isLex(d.line):d.line===filter));
   list.innerHTML=(shown.length?shown.map(d=>{
     const real=new Date(d.planned.getTime()+d.delay*60000);
     const badge=d.delay?`<span class="badge b-late">+${d.delay} min</span>`:`<span class="badge b-ok">À l'heure</span>`;
-    return `<div class="dep">
-      <div class="time">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
-      <div><div class="dest">${esc(d.dest)}</div>
-      <div class="meta"><span class="line" style="background:var(--lac2)">${esc(d.line)}</span>${d.pf?"Voie "+esc(d.pf):""}</div></div>
-      ${badge}
+    return `<div class="dep"><div class="time">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
+      <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="background:var(--lac2)">${esc(d.line)}</span>${d.pf?"Voie "+esc(d.pf):""}</div></div>${badge}
       ${d.delay?`<div class="alert late">Retard de ${d.delay} min annoncé par les CFF</div>`:""}
-      ${d.newPf?`<div class="alert plat">Changement de voie : ${esc(d.pf)} → ${esc(d.newPf)} (annonce CFF)</div>`:""}
-    </div>`}).join(""):`<div class="empty">Aucun train pour cette ligne dans l'intervalle.</div>`)
-   +`<div class="foot">Source : CFF / opentransportdata.swiss, via transport.opendata.ch.<br>${updated?"Mis à jour à "+fmt(updated):""}${error?" · "+esc(error):""}</div>`;
+      ${d.newPf?`<div class="alert plat">Changement de voie : ${esc(d.pf)} → ${esc(d.newPf)} (annonce CFF)</div>`:""}</div>`}).join(""):`<div class="empty">Aucun train pour ce filtre.</div>`)
+    +`<div class="foot">Source : CFF / opentransportdata.swiss, via transport.opendata.ch.<br>${updated?"Mis à jour à "+fmt(updated):""}</div>`;
 }
-document.getElementById("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(b){filter=b.dataset.l;render()}});
+$("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(b){filter=b.dataset.l;render()}});
 
-const sel=document.getElementById("stationSelect");
-sel.innerHTML=STATIONS.map(s=>`<option>${s.n}</option>`).join(""); sel.value=station;
-sel.onchange=()=>{station=sel.value;store.set("station",station);deps=[];load()};
+// ---- Recherche de gare (toutes les gares de l'API) ----
+const pickBg=$("pickBg");
+$("pickBtn").onclick=()=>{pickBg.classList.add("open");$("q").value="";showResults([]);$("q").focus()};
+$("closePick").onclick=()=>pickBg.classList.remove("open");
+pickBg.onclick=e=>{if(e.target===pickBg)pickBg.classList.remove("open")};
+function showResults(l){$("results").innerHTML=l.map((s,i)=>`<button data-i="${i}">${esc(s.name)}</button>`).join("");showResults.l=l}
+$("results").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+  const s=showResults.l[b.dataset.i]; st={id:s.id,name:s.name}; store.set("station",st); deps=[]; pickBg.classList.remove("open"); load()});
+let tmr;$("q").oninput=e=>{clearTimeout(tmr);const v=e.target.value.trim();if(v.length<2){showResults([]);return}
+  tmr=setTimeout(async()=>{try{const r=await fetch(`${API}/locations?query=${encodeURIComponent(v)}&type=station`);const j=await r.json();
+    showResults((j.stations||[]).filter(s=>s.id))}catch(err){toast("Recherche impossible pour le moment.")}},250)};
 
-document.getElementById("locBtn").onclick=()=>{
-  if(!navigator.geolocation){alert("Localisation indisponible sur cet appareil.");return}
-  navigator.geolocation.getCurrentPosition(p=>{
-    const {latitude:la,longitude:lo}=p.coords, d=s=>(s.lat-la)**2+((s.lon-lo)*0.7)**2;
-    station=[...STATIONS].sort((a,b)=>d(a)-d(b))[0].n; sel.value=station; store.set("station",station); deps=[]; load();
-  },()=>alert("Autorise la localisation pour trouver ta gare."));
-};
+// ---- Position + thème ----
+function applyTheme(){
+  const m=store.get("themeMode","auto"), c=store.get("geoCountry",null);
+  const t=m==="auto"?(c||"neutral"):m;
+  document.documentElement.dataset.theme=t;
+  const col={fr:"#0a2a66",ch:"#a5161c",neutral:"#0b2a3b"}[t]||"#0b2a3b";
+  document.querySelector('meta[name=theme-color]').content=col;
+  document.querySelectorAll("#themeBtns .pill").forEach(b=>b.classList.toggle("cur",b.dataset.t===m));
+}
+function locate(silent){
+  if(!navigator.geolocation||!window.isSecureContext){if(!silent)toast("La localisation exige une connexion sécurisée (https ou localhost).");return}
+  navigator.geolocation.getCurrentPosition(async p=>{
+    try{
+      const r=await fetch(`${API}/locations?x=${p.coords.latitude}&y=${p.coords.longitude}&type=station`);
+      const j=await r.json(), l=(j.stations||[]).filter(s=>s.id), s=l.find(s=>s.icon==="train")||l[0];
+      if(!s) throw new Error("none");
+      const id=String(s.id); store.set("geoCountry",id.startsWith("87")?"fr":id.startsWith("85")?"ch":null); applyTheme();
+      if(!silent){st={id:s.id,name:s.name};store.set("station",st);deps=[];load()}
+    }catch(e){if(!silent)toast("Aucune gare trouvée près de toi.")}
+  },err=>{if(!silent)toast(err.code===1?"Localisation refusée : autorise-la dans les réglages du navigateur.":"Position indisponible pour le moment.")},{timeout:10000,maximumAge:60000});
+}
+$("locBtn").onclick=()=>locate(false);
+$("themeBtns").onclick=e=>{const b=e.target.closest("[data-t]");if(!b)return;store.set("themeMode",b.dataset.t);
+  if(b.dataset.t==="auto")locate(false);applyTheme()};
+$("diagBtn").onclick=()=>{$("diag").textContent=JSON.stringify(raw,null,1)};
 
-// réglages : lignes suivies (la liste se remplit avec les lignes vues dans les horaires)
+// ---- Réglages, navigation, signalement ----
 function renderSettings(){
-  const f=store.get("followed",null), box=document.getElementById("lineOpts");
-  box.innerHTML=seen.length?seen.map(l=>`<label class="line-opt"><span class="line" style="background:var(--lac2)">${esc(l)}</span>
-   <input type="checkbox" data-l="${esc(l)}" ${(!f||f.includes(l))?"checked":""}></label>`).join(""):`<p>Les lignes apparaîtront après le premier chargement des horaires.</p>`;
+  const f=store.get("followed",null);
+  $("lineOpts").innerHTML=seen.length?seen.map(l=>`<label class="line-opt"><span class="line" style="background:var(--lac2)">${esc(l)}</span>
+   <input type="checkbox" data-l="${esc(l)}" ${(!f||f.includes(l))?"checked":""}></label>`).join(""):`<p>Les lignes apparaîtront après le premier chargement.</p>`;
 }
-document.getElementById("lineOpts").addEventListener("change",()=>
-  store.set("followed",[...document.querySelectorAll("#lineOpts input:checked")].map(i=>i.dataset.l)));
-
+$("lineOpts").addEventListener("change",()=>store.set("followed",[...document.querySelectorAll("#lineOpts input:checked")].map(i=>i.dataset.l)));
 document.querySelectorAll("nav button[data-v]").forEach(b=>b.onclick=()=>{
-  document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active")); b.classList.add("active");
-  document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
-  document.getElementById("v-"+b.dataset.v).classList.add("active");
-});
-const bg=document.getElementById("sheetBg");
-document.getElementById("fab").onclick=()=>bg.classList.add("open");
-document.getElementById("closeSheet").onclick=()=>bg.classList.remove("open");
+  document.querySelectorAll("nav button").forEach(x=>x.classList.remove("active"));b.classList.add("active");
+  document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));$("v-"+b.dataset.v).classList.add("active")});
+const bg=$("sheetBg");$("fab").onclick=()=>bg.classList.add("open");$("closeSheet").onclick=()=>bg.classList.remove("open");
 bg.onclick=e=>{if(e.target===bg)bg.classList.remove("open")};
-
-function tick(){document.getElementById("clock").textContent=fmt(new Date())}
+function tick(){$("clock").textContent=fmt(new Date())}
 tick();setInterval(tick,15000);
-renderSettings(); load(); setInterval(load,60000);
-if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+applyTheme();renderSettings();load();setInterval(load,60000);
+if(navigator.permissions)navigator.permissions.query({name:"geolocation"}).then(r=>{if(r.state==="granted")locate(true)}).catch(()=>{});
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script>
 </body>
 </html>
