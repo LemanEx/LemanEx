@@ -197,6 +197,11 @@ function connToDep(c){
     const k=stops.findIndex((s,i)=>i>0&&same(s.n,dest)),e={n:k>0?stops[k].n:dest,planned:ta,real:tr};if(k>0)stops[k]=e;else stops.push(e)}
   return{line:lineLabel(j),dest:j.to,planned:dp,delay:dl,pf:f.platform,newPf:(f.platform&&p2&&p2!==f.platform)?p2:null,stops,hasPass:true,conn:true};
 }
+function sbToDep(x){   // un départ du tableau de la gare, gardé seulement s'il passe par la destination
+  const s=x.stop,dp=parseDate(s.departure),dl=Number(s.delay)||0,p2=s.prognosis&&s.prognosis.platform,stops=mkStops(x.passList,station,dp,dl);
+  const k=stops.findIndex((q,i)=>i>0&&same(q.n,dest));if(k<1)return null;
+  return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops:stops.slice(0,k+1),hasPass:true,conn:true};
+}
 const cache=new Map();   // mémoire des dernières recherches : affichage instantané, puis mise à jour en arrière-plan
 async function load(){
   if(src==="demo"){render();return}
@@ -209,20 +214,29 @@ async function load(){
     if(c0&&Date.now()-c0.t<6e5){live=c0.live;raw=c0.raw;rawFull=c0.rawFull;updated=new Date(c0.t);loading=false;render();if(Date.now()-c0.t<45e3)return}
     if(useDest){
       // 7 requêtes EN PARALLÈLE (une tranche de 3 h 30 chacune) au lieu de 8 à la suite
-      const acc=[],seen=new Set();let ok=0;
-      const add=cs=>{if(tok!==loadTok)return;
-        for(const c of cs){if(!c.from||!c.from.departure)continue;const dp=parseDate(c.from.departure),j=((c.sections||[]).find(s=>s.journey)||{}).journey||{},k=c.from.departure+"|"+j.name;
-          if(seen.has(k)||dp.getTime()>end)continue;seen.add(k);const d=connToDep(c);if(d)acc.push(d)}
-        acc.sort((a,b)=>a.planned-b.planned);live=acc.slice();updated=new Date();loading=false;render()};
-      await Promise.all([...Array(7)].map(async(_,i)=>{
+      const acc=[],seen=new Set(),cnt={connexions:0,stationboard:0};let ok=0;
+      const push=(d,k,w)=>{seen.add(k);acc.push(d);cnt[w]++};
+      const flush=()=>{if(tok!==loadTok)return;acc.sort((a,b)=>a.planned-b.planned);live=acc.slice();updated=new Date();loading=false;render()};
+      const addConn=cs=>{for(const c of cs){if(!c.from||!c.from.departure)continue;const dp=parseDate(c.from.departure),j=((c.sections||[]).find(s=>s.journey)||{}).journey||{},k=c.from.departure+"|"+j.name;
+          if(seen.has(k)||dp.getTime()>end)continue;const d=connToDep(c);if(d)push(d,k,"connexions")}flush()};
+      const addSb=sb=>{for(const x of sb){if(!x.stop||!x.stop.departure)continue;const dp=parseDate(x.stop.departure),k=x.stop.departure+"|"+x.name;
+          if(seen.has(k)||dp.getTime()>end||dp.getTime()<st0.getTime()-6e4)continue;const d=sbToDep(x);if(d)push(d,k,"stationboard")}flush()};
+      // 1) trajets proposés par le planificateur (7 tranches de 3 h 30)   2) tous les départs de la gare qui passent par ta destination (8 tranches de 3 h)
+      const jobs=[...Array(7)].map((_,i)=>async()=>{
         const t=new Date(st0.getTime()+i*126e5);
-        try{const r=await fetch(`${API}/connections?from=${encodeURIComponent(id)}&to=${encodeURIComponent(id2)}&date=${ymd(t)}&time=${hm(t)}&limit=16&direct=1&transportations%5B%5D=train`);
-          if(!r.ok)return;const cs=(await r.json()).connections||[];ok++;
-          if(i===0){const J=c=>((c.sections||[]).find(s=>s.journey)||{}).journey;
-            raw=cs.slice(0,8).map(c=>{const j=J(c)||{};return{cat:j.category,num:j.number,name:j.name,to:j.to}});
-            rawFull=JSON.stringify(cs.slice(0,2).map(c=>({from:c.from,to:c.to,journey:(J(c)?{...J(c),passList:(J(c).passList||[]).slice(0,3)}:null)})),null,1)}
-          add(cs)}catch(e){}}));
+        const r=await fetch(`${API}/connections?from=${encodeURIComponent(id)}&to=${encodeURIComponent(id2)}&date=${ymd(t)}&time=${hm(t)}&limit=16&direct=1&transportations%5B%5D=train`);
+        if(!r.ok)return;const cs=(await r.json()).connections||[];ok++;
+        if(i===0){const J=c=>((c.sections||[]).find(s=>s.journey)||{}).journey;
+          raw=cs.slice(0,8).map(c=>{const j=J(c)||{};return{cat:j.category,num:j.number,name:j.name,to:j.to}});
+          rawFull=JSON.stringify(cs.slice(0,2).map(c=>({from:c.from,to:c.to,journey:(J(c)?{...J(c),passList:(J(c).passList||[]).slice(0,3)}:null)})),null,1)}
+        addConn(cs)}
+      ).concat([...Array(8)].map((_,i)=>async()=>{
+        const t=new Date(st0.getTime()+i*108e5);
+        const r=await fetch(`${API}/stationboard?id=${encodeURIComponent(id)}&limit=120&transportations%5B%5D=train&datetime=${ymd(t)}%20${hm(t)}`);
+        if(!r.ok)return;ok++;addSb((await r.json()).stationboard||[])}));
+      await Promise.all(jobs.map(f=>f().catch(()=>{})));
       if(tok!==loadTok)return;if(!ok)throw new Error("aucune réponse");
+      rawFull=JSON.stringify(cnt)+"\n"+rawFull;
     }else{
       const q=isNow?"":`&datetime=${ymd(st0)}%20${hm(st0)}`;
       const r=await fetch(`${API}/stationboard?id=${encodeURIComponent(id)}&limit=120&transportations%5B%5D=train${q}`);
