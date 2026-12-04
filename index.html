@@ -91,6 +91,8 @@ details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
 @keyframes sh{to{background-position:-200% 0}}@media (prefers-reduced-motion:reduce){.sk{animation:none}}
 .dayban{display:flex;align-items:center;gap:12px;margin:18px 4px 12px;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .dayban::before,.dayban::after{content:"";flex:1;height:1px;background:var(--line)}
+.dep.past{opacity:.6}
+.jrow{font-size:13px;line-height:1.45;padding:10px 0;border-top:1px solid var(--line);color:var(--ink)}#jlist{margin-top:8px}
 </style>
 </head>
 <body>
@@ -118,6 +120,8 @@ details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
     <div class="row-actions" id="modeBtns"><button class="pill" data-m="auto">Auto</button><button class="pill" data-m="light">Clair</button><button class="pill" data-m="dark">Sombre</button></div></div>
    <div class="card"><h2>Source des horaires</h2><p>Direct : vrais horaires CFF (ligne L1). Démo : horaires inventés pour tester.</p>
     <div class="row-actions" id="srcBtns"><button class="pill" data-s="live">Direct (CFF)</button><button class="pill" data-s="demo">Démo</button></div></div>
+   <div class="card"><h2>Retards enregistrés</h2><p>Les retards vus par l'app sont conservés 3 jours sur cet appareil, même quand l'API les efface. Ce sont des relevés de l'app, pas un justificatif officiel : pour un document officiel, demande une attestation de retard à la CFF ou à la SNCF.</p>
+    <div class="row-actions"><button class="pill" id="jShow">Afficher</button><button class="pill" id="jCopy">Copier</button><button class="pill" id="jClear">Vider</button></div><div id="jlist"></div></div>
    <div class="card"><h2>Diagnostic</h2><p>Copie les données brutes reçues de l'API, pour vérifier que tout est bien lu.</p><button class="pill" id="diagBtn">Copier le diagnostic</button></div>
    <div class="card"><h2>Notifications</h2><p>Alertes personnalisées à ta gare et à ton heure. À venir.</p></div>
   </section>
@@ -204,6 +208,26 @@ function sbToDep(x){   // un départ du tableau de la gare, gardé seulement s'i
   const k=stops.findIndex((q,i)=>i>0&&same(q.n,dest));if(k<1)return null;
   return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops:stops.slice(0,k+1),hasPass:true,conn:true};
 }
+// ---- Journal des retards : on fige les retards relevés (de -3 h à +2 h) dans la mémoire de l'appareil ----
+const JKEY="journal",jKey=d=>d.planned.toISOString()+"|"+d.line+"|"+station+"|"+d.dest;
+function journalSave(list){
+  const j=store.get(JKEY,{}),now=Date.now(),useDest=dest&&dest!==station;
+  for(const d of list){
+    const rt=d.planned.getTime()+d.delay*6e4;if(rt<now-3*36e5||rt>now+2*36e5)continue;
+    const arr=useDest?d.stops.slice(1).find(s=>same(s.n,dest)):null,ad=arr?Math.max(0,mdiff(arr.real.getTime(),arr.planned.getTime())):0;
+    const k=jKey(d),e=j[k];if(e&&e.frozen)continue;if(!e&&d.delay<=0&&ad<=0)continue;
+    const last=d.stops[d.stops.length-1];
+    j[k]={line:d.line,from:station,to:d.dest,dest:useDest?dest:null,planned:d.planned.getTime(),delay:d.delay,
+      arrPlanned:arr?arr.planned.getTime():null,arrDelay:arr?ad:null,src:"CFF / opentransportdata.swiss",seen:now,frozen:(arr?arr.real.getTime():last?last.real.getTime():rt)<now};
+  }
+  const ks=Object.keys(j).filter(k=>j[k].planned>now-72*36e5).sort((a,b)=>j[b].planned-j[a].planned).slice(0,150),o={};ks.forEach(k=>o[k]=j[k]);
+  store.set(JKEY,o);
+}
+function mergeJournal(list){   // si l'API a "oublié" le retard d'un train parti, on remet celui qu'on avait relevé
+  const j=store.get(JKEY,{}),now=Date.now();
+  for(const d of list){const e=j[jKey(d)];if(e&&e.delay>d.delay&&d.planned.getTime()+d.delay*6e4<now){d.delay=e.delay;d.rec=true}}
+  return list;
+}
 const cache=new Map();   // mémoire des dernières recherches : affichage instantané, puis mise à jour en arrière-plan
 async function load(){
   if(src==="demo"){render();return}
@@ -251,7 +275,7 @@ async function load(){
         return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops:mkStops(x.passList,station,dp,dl),hasPass:(x.passList||[]).length>0}}).filter(d=>d.planned.getTime()<=end);
       updated=new Date();
     }
-    cache.set(key,{live:live.slice(),raw,rawFull,t:Date.now()});if(cache.size>30)cache.delete(cache.keys().next().value);
+    cache.set(key,{live:live.slice(),raw,rawFull,t:Date.now()});journalSave(live);if(cache.size>30)cache.delete(cache.keys().next().value);
   }catch(e){if(tok===loadTok){error="Impossible de charger les horaires CFF. Vérifie ta connexion, ou passe en démo dans les réglages.";console.error(e)}}
   if(tok===loadTok){loading=false;render()}
 }
@@ -265,7 +289,7 @@ function render(){
   $("stationName").textContent=station;
   const stt=startDate(),isNow=when.time==="now"&&when.date===ymd(new Date());
   $("sub").textContent=[dest&&dest!==station?"Vers "+dest:"Toutes directions",isNow?"24 h dès maintenant":"24 h dès "+hm(stt)+(dayTag(stt)?" ("+dayTag(stt)+")":""),src==="live"?"CFF en direct":"démo"].join(" · ");
-  const fol=getFollowed(),pool=(src==="demo"?demoDeps():live).filter(d=>d.planned.getTime()+d.delay*60000>=startDate().getTime()-60000),base=pool.filter(d=>LINES[d.line]&&fol.includes(d.line)),all=base.filter(towards),lines=[...new Set(all.map(d=>d.line))];
+  const fol=getFollowed(),pool=(src==="live"?mergeJournal(live):demoDeps()).filter(d=>d.planned.getTime()+d.delay*60000>=startDate().getTime()-60000),base=pool.filter(d=>LINES[d.line]&&fol.includes(d.line)),all=base.filter(towards),lines=[...new Set(all.map(d=>d.line))];
   if(filter!=="all"&&!lines.includes(filter))filter="all";
   $("chips").innerHTML=lines.length>1?["all",...lines].map(l=>`<button class="chip ${filter===l?"on":""}" data-l="${l}">${l==="all"?"Toutes":l}</button>`).join(""):"";
   const L=$("list");
@@ -276,11 +300,11 @@ function render(){
   if(curList.length)body=curList.map((d,i)=>{
     const real=new Date(d.planned.getTime()+d.delay*60000),lv=src==="live",dk=ymd(real),ban=dk!==prevDay?(prevDay=dk,`<div class="dayban">${esc(bannerLabel(real))}</div>`):"";
     const arr=(dest&&dest!==station)?d.stops.slice(1).find(s=>same(s.n,dest)):null,am=arr?Math.max(0,mdiff(arr.real.getTime(),arr.planned.getTime())):0;
-    return ban+`<div class="dep" data-i="${i}"><div class="time ${d.delay?"late":""}">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
-     <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="${bub(d.line)}">${esc(d.line)}</span>${d.pf?"Voie "+esc(d.pf):""}</div></div>
+    return ban+`<div class="dep ${real.getTime()<Date.now()?"past":""}" data-i="${i}"><div class="time ${d.delay?"late":""}">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
+     <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="${bub(d.line)}">${esc(d.line)}</span>${[d.pf?"Voie "+esc(d.pf):"",real.getTime()<Date.now()?"parti":""].filter(Boolean).join(" · ")}</div></div>
      ${d.delay?`<span class="badge b-late">+${d.delay} min</span>`:`<span class="badge b-ok">À l'heure</span>`}
      ${arr?`<div class="arr">Arrivée à ${esc(dest)} à <b class="${am>0?"late":""}">${fmt(arr.real)}</b>${am>0?` <span class="late">(+${am} min)</span>`:""}</div>`:""}
-     ${d.delay?`<div class="alert">${lv?`Retard de ${d.delay} min annoncé par les CFF`:`Retard de ${d.delay} min (exemple de démo)`}</div>`:""}
+     ${d.delay?`<div class="alert">${lv?(d.rec?`Retard de ${d.delay} min (relevé enregistré par l'app)`:`Retard de ${d.delay} min annoncé par les CFF`):`Retard de ${d.delay} min (exemple de démo)`}</div>`:""}
      ${d.newPf?`<div class="alert">Changement de voie : ${esc(d.pf)} → ${esc(d.newPf)} (annonce CFF)</div>`:""}</div>`}).join("");
   else if(src==="live"&&live.length&&!base.length){const got=[...new Set(live.map(d=>d.line))].map(l=>esc(l)+(LINES[l]?" (à cocher dans les réglages)":" (pas encore ajoutée à l'app)")).join(", ");
     body=`<div class="empty">Aucun train des lignes suivies sur ce trajet.<br>Lignes qui le desservent : <b>${got}</b></div>`}
@@ -306,10 +330,19 @@ $("list").addEventListener("click",e=>{const c=e.target.closest(".dep");if(c)ope
 $("diagBtn").onclick=async()=>{const t=rawFull||"Aucune donnée reçue (mode démo ou erreur).";try{await navigator.clipboard.writeText(t);toast("Diagnostic copié : colle-le dans le chat.")}catch(e){prompt("Copie ce texte :",t)}};
 $("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(b){filter=b.dataset.l;render()}});
 
+// ---- Affichage du journal ----
+const jLines=()=>Object.values(store.get(JKEY,{})).sort((a,b)=>b.planned-a.planned).map(e=>{const p=new Date(e.planned);
+  return `${p.toLocaleDateString("fr-FR",{day:"2-digit",month:"2-digit"})} · ${e.line} ${e.from} vers ${e.to} · départ prévu ${fmt(p)}, réel ${fmt(new Date(e.planned+e.delay*6e4))} (+${e.delay} min)`
+   +(e.dest&&e.arrPlanned?` · arrivée à ${e.dest} prévue ${fmt(new Date(e.arrPlanned))}${e.arrDelay>0?" (+"+e.arrDelay+" min)":""}`:"")+` · source : ${e.src} · relevé à ${fmt(new Date(e.seen))}`});
+$("jShow").onclick=()=>{const l=jLines();$("jlist").innerHTML=l.length?l.map(t=>`<div class="jrow">${esc(t)}</div>`).join(""):`<div class="jrow">Aucun retard enregistré pour l'instant.</div>`};
+$("jCopy").onclick=async()=>{const t=jLines().join("\n")||"Aucun retard enregistré.";try{await navigator.clipboard.writeText(t);toast("Copié.")}catch(e){prompt("Copie ce texte :",t)}};
+$("jClear").onclick=()=>{store.set(JKEY,{});$("jlist").innerHTML="";toast("Journal vidé.")};
+
 // ---- Date et heure : 24 h à partir du moment choisi ----
 const ymd=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()),hm=d=>pad(d.getHours())+":"+pad(d.getMinutes());
 let when={date:ymd(new Date()),time:"now"};
 function startDate(){
+  if(String(when.time).startsWith("p:"))return new Date(+when.time.slice(2));
   if(when.time==="now"&&when.date===ymd(new Date()))return new Date();
   const [h,m]=(when.time==="now"?"00:00":when.time).split(":").map(Number),[y,mo,da]=when.date.split("-").map(Number);
   return new Date(y,mo-1,da,h,m);
@@ -318,14 +351,16 @@ function dlabel(ds){const [y,m,d]=ds.split("-").map(Number),x=new Date(y,m-1,d),
   return k===0?"Aujourd'hui":k===1?"Demain":x.toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"})}
 function fillTimes(){
   const today=when.date===ymd(new Date()),o=[];
-  if(today){o.push(["now","Maintenant"]);let t=new Date();t.setSeconds(0,0);t.setMinutes(t.getMinutes()<30?30:60);
+  if(today){{let p=new Date(Date.now()-72e5);p.setSeconds(0,0);p.setMinutes(p.getMinutes()<30?0:30);
+    while(p.getTime()<Date.now()-6e4){o.push(["p:"+p.getTime(),hm(p)+" (passé)"]);p=new Date(p.getTime()+18e5)}}
+    o.push(["now","Maintenant"]);let t=new Date();t.setSeconds(0,0);t.setMinutes(t.getMinutes()<30?30:60);
     while(ymd(t)===when.date){o.push([hm(t),hm(t)]);t=new Date(t.getTime()+18e5)}}
   else for(let i=0;i<48;i++){const v=pad(i>>1)+":"+(i%2?"30":"00");o.push([v,v])}
   if(!o.some(x=>x[0]===when.time))when.time=today?"now":"05:00";
   $("timeSel").innerHTML=o.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join("");$("timeSel").value=when.time;
 }
 function updDate(){$("dateLbl").textContent=dlabel(when.date);$("dateIn").value=when.date}
-$("dateIn").min=ymd(new Date());
+$("dateIn").min=ymd(new Date(Date.now()-864e5));
 $("dateIn").onclick=e=>{try{e.target.showPicker()}catch(err){}};
 $("dateIn").onchange=e=>{if(!e.target.value)return;when.date=e.target.value;fillTimes();updDate();live=[];load()};
 $("timeSel").onchange=e=>{when.time=e.target.value;live=[];load()};
