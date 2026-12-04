@@ -172,6 +172,8 @@ function lineLabel(x){
 }
 function bannerLabel(d){const t=new Date(),k=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5);
   if(k===1)return"Demain";const s=d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});return s.charAt(0).toUpperCase()+s.slice(1)}
+const mdiff=(a,b)=>Math.floor(a/60000)-Math.floor(b/60000);   // écart en minutes entières (comme l'heure affichée : secondes ignorées)
+const delayOf=(c,dp)=>c.prognosis&&c.prognosis.departure?Math.max(0,mdiff(parseDate(c.prognosis.departure).getTime(),dp.getTime())):(Number(c.delay)||0);
 function dayTag(d){const t=new Date(),k=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5);
   return k<=0?"":k===1?"demain":d.toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"})}
 function mkStops(pl,origin,dp,dl){
@@ -192,13 +194,13 @@ let loadTok=0;
 function connToDep(c){
   const j=((c.sections||[]).find(s=>s.journey)||{}).journey;
   if(!j||!c.from||!c.to||!c.from.departure)return null;
-  const f=c.from,t=c.to,dp=parseDate(f.departure),dl=Number(f.delay)||0,p2=f.prognosis&&f.prognosis.platform,stops=mkStops(j.passList,station,dp,dl);
+  const f=c.from,t=c.to,dp=parseDate(f.departure),dl=delayOf(f,dp),p2=f.prognosis&&f.prognosis.platform,stops=mkStops(j.passList,station,dp,dl);
   if(t.arrival){const ta=parseDate(t.arrival),tr=(t.prognosis&&t.prognosis.arrival)?parseDate(t.prognosis.arrival):new Date(ta.getTime()+(Number(t.delay)||0)*60000);
     const k=stops.findIndex((s,i)=>i>0&&same(s.n,dest)),e={n:k>0?stops[k].n:dest,planned:ta,real:tr};if(k>0)stops[k]=e;else stops.push(e)}
   return{line:lineLabel(j),dest:j.to,planned:dp,delay:dl,pf:f.platform,newPf:(f.platform&&p2&&p2!==f.platform)?p2:null,stops,hasPass:true,conn:true};
 }
 function sbToDep(x){   // un départ du tableau de la gare, gardé seulement s'il passe par la destination
-  const s=x.stop,dp=parseDate(s.departure),dl=Number(s.delay)||0,p2=s.prognosis&&s.prognosis.platform,stops=mkStops(x.passList,station,dp,dl);
+  const s=x.stop,dp=parseDate(s.departure),dl=delayOf(s,dp),p2=s.prognosis&&s.prognosis.platform,stops=mkStops(x.passList,station,dp,dl);
   const k=stops.findIndex((q,i)=>i>0&&same(q.n,dest));if(k<1)return null;
   return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops:stops.slice(0,k+1),hasPass:true,conn:true};
 }
@@ -245,7 +247,7 @@ async function load(){
       raw=sb.slice(0,8).map(x=>({cat:x.category,num:x.number,name:x.name,to:x.to}));
       rawFull=JSON.stringify(sb.slice(0,2).map(x=>({category:x.category,number:x.number,name:x.name,to:x.to,operator:x.operator,stop:x.stop,passList:(x.passList||[]).slice(0,3)})),null,1);
       live=sb.filter(x=>x.stop&&x.stop.departure).map(x=>{
-        const s=x.stop,p2=s.prognosis&&s.prognosis.platform,dp=parseDate(s.departure),dl=Number(s.delay)||0;
+        const s=x.stop,p2=s.prognosis&&s.prognosis.platform,dp=parseDate(s.departure),dl=delayOf(s,dp);
         return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops:mkStops(x.passList,station,dp,dl),hasPass:(x.passList||[]).length>0}}).filter(d=>d.planned.getTime()<=end);
       updated=new Date();
     }
@@ -273,7 +275,7 @@ function render(){
   let body,prevDay=ymd(new Date());
   if(curList.length)body=curList.map((d,i)=>{
     const real=new Date(d.planned.getTime()+d.delay*60000),lv=src==="live",dk=ymd(real),ban=dk!==prevDay?(prevDay=dk,`<div class="dayban">${esc(bannerLabel(real))}</div>`):"";
-    const arr=(dest&&dest!==station)?d.stops.slice(1).find(s=>same(s.n,dest)):null,am=arr?Math.round((arr.real-arr.planned)/60000):0;
+    const arr=(dest&&dest!==station)?d.stops.slice(1).find(s=>same(s.n,dest)):null,am=arr?Math.max(0,mdiff(arr.real.getTime(),arr.planned.getTime())):0;
     return ban+`<div class="dep" data-i="${i}"><div class="time ${d.delay?"late":""}">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
      <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="${bub(d.line)}">${esc(d.line)}</span>${d.pf?"Voie "+esc(d.pf):""}</div></div>
      ${d.delay?`<span class="badge b-late">+${d.delay} min</span>`:`<span class="badge b-ok">À l'heure</span>`}
@@ -291,7 +293,7 @@ function openDetail(i){
   let stops=d.stops.slice();
   if(dest&&dest!==station){const k=stops.findIndex((s,j)=>j>0&&same(s.n,dest));if(k>0)stops=stops.slice(0,k+1)}
   const now=Date.now(),passed=stops.filter((s,j)=>j<stops.length-1&&s.real.getTime()<now),rest=stops.filter(s=>!passed.includes(s));
-  const row=s=>{const m=Math.round((s.real-s.planned)/60000),tg=dest&&dest!==station&&s!==stops[0]&&same(s.n,dest);
+  const row=s=>{const m=Math.max(0,mdiff(s.real.getTime(),s.planned.getTime())),tg=dest&&dest!==station&&s!==stops[0]&&same(s.n,dest);
     return `<div class="stop ${tg?"target":""}"><span>${esc(s.n)}${tg?"<em>Ton arrivée</em>":""}</span><span class="st ${m>0?"late":""}">${fmt(s.real)}${m>0?` <small>(+${m} min)</small>`:""}</span></div>`};
   const dep=new Date(d.planned.getTime()+d.delay*60000);
   $("det").innerHTML=`<div class="dh"><span class="line" style="${bub(d.line)}">${esc(d.line)}</span><div><b>Vers ${esc(d.dest)}</b><small>Départ ${fmt(dep)}${d.delay?" (+"+d.delay+" min)":""}${d.pf?" · Voie "+esc(d.pf):""}</small></div></div>
