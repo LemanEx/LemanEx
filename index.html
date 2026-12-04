@@ -140,6 +140,9 @@ details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
 #app:not([data-tab=horaires]) .hb,#app:not([data-tab=horaires]) .hsum,#app:not([data-tab=horaires]) .htoggle{display:none}
 #app:not([data-tab=horaires]) .tabtitle{display:block}
 @media (prefers-reduced-motion:reduce){.hb,.htoggle svg{transition:none}}
+.swap{display:grid;place-items:center;padding:0;line-height:1;cursor:pointer}
+.swap svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.route .pill{height:40px}
 </style>
 </head>
 <body>
@@ -153,7 +156,7 @@ details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
   <h1 id="stationName">Annemasse</h1>
   <div class="sub" id="sub">Prochains départs · données de démonstration</div>
   <div class="route"><label><span>De</span><select class="pill" id="stationSelect" aria-label="Gare de départ"></select></label>
-   <button class="swap" id="swapBtn" aria-label="Inverser le trajet">⇄</button>
+   <button class="swap" id="swapBtn" aria-label="Inverser le trajet"><svg viewBox="0 0 24 24"><path d="M7 7h12M16 4l3 3-3 3M17 17H5M8 14l-3 3 3 3"/></svg></button>
    <label><span>Vers</span><select class="pill" id="destSelect" aria-label="Gare d'arrivée"></select></label></div>
   <div class="when"><button class="pill" id="dateBtn"><span id="dateLbl">Aujourd'hui</span><input type="date" id="dateIn" aria-label="Choisir la date"></button>
    <select class="pill" id="timeSel" aria-label="Heure de départ"></select></div>
