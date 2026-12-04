@@ -93,6 +93,38 @@ details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
 .dayban::before,.dayban::after{content:"";flex:1;height:1px;background:var(--line)}
 .dep.past{opacity:.6}
 .jrow{font-size:13px;line-height:1.45;padding:10px 0;border-top:1px solid var(--line);color:var(--ink)}#jlist{margin-top:8px}
+
+/* ===== Version PC (écrans larges) : menu à gauche, en-tête sur deux colonnes, trains en grille ===== */
+@media (min-width:900px){
+  #app{display:grid;grid-template-columns:250px 1fr;grid-template-rows:auto minmax(0,1fr);max-width:none;margin:0}
+  nav{position:static;transform:none;width:auto;max-width:none;grid-column:1;grid-row:1/3;display:flex;flex-direction:column;gap:4px;
+      border-top:0;border-right:1px solid var(--line);padding:24px 14px;align-items:stretch}
+  nav::before{content:"Léman Express";font-weight:800;font-size:19px;letter-spacing:-.01em;color:var(--ink);padding:4px 14px 22px}
+  nav button{flex-direction:row;justify-content:flex-start;gap:14px;font-size:15px;padding:12px 14px;border-radius:12px;transition:background .15s}
+  nav button svg{width:22px;height:22px}
+  nav button:hover{background:var(--bg)}nav button.active{background:var(--bg);color:var(--ink)}
+  #fab{order:10;width:auto;height:auto;margin:auto 0 0;padding:15px;border-radius:14px;border:0;font-size:15px;justify-content:center;gap:10px}
+  #fab:hover{filter:brightness(1.08)}
+  header{grid-column:2;grid-row:1;display:grid;grid-template-columns:1fr minmax(420px,540px);column-gap:40px;align-items:end;padding:26px 36px 24px}
+  header .top{grid-column:1/-1}
+  h1{grid-column:1;grid-row:2;font-size:46px;margin-top:10px}
+  header .sub{grid-column:1;grid-row:3;font-size:15px}
+  header .row-actions{grid-column:1;grid-row:4}
+  header .route{grid-column:2;grid-row:2/3;margin-top:10px}
+  header .when{grid-column:2;grid-row:3/4}
+  .pill{transition:background .15s}.pill:hover{background:rgba(8,20,32,.6)}.card .pill:hover{background:var(--line)}
+  main{grid-column:2;grid-row:2;min-height:0;border-radius:28px 0 0 0;padding:28px 36px 40px}
+  main>.view{max-width:1150px}
+  #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:12px;align-items:start}
+  #list>.dayban,#list>.foot,#list>.empty{grid-column:1/-1}
+  #list>.dayban{margin:12px 4px 2px}
+  .dep{margin-bottom:0;transition:transform .15s,box-shadow .15s}
+  .dep:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(0,0,0,.12)}.dep:active{transform:none}
+  #v-reglages.active{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px;align-items:start}
+  #v-reglages .card{margin-bottom:0}
+  .sheet-bg{align-items:center}.sheet{border-radius:26px;max-width:520px}#det{max-height:84vh}
+  #toast{bottom:32px}
+}
 </style>
 </head>
 <body>
@@ -418,6 +450,7 @@ document.querySelectorAll("nav button[data-v]").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));$("v-"+b.dataset.v).classList.add("active")});
 const bg=$("sheetBg");$("fab").onclick=()=>bg.classList.add("open");$("closeSheet").onclick=()=>bg.classList.remove("open");
 bg.onclick=e=>{if(e.target===bg)bg.classList.remove("open")};
+document.addEventListener("keydown",e=>{if(e.key==="Escape")document.querySelectorAll(".sheet-bg.open").forEach(x=>x.classList.remove("open"))});
 function tick(){$("clock").textContent=fmt(new Date())}
 tick();setInterval(()=>{tick();render()},30000);
 function applySrc(){document.querySelectorAll("#srcBtns .pill").forEach(b=>b.classList.toggle("cur",b.dataset.s===src))}
