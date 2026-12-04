@@ -178,6 +178,7 @@ function bannerLabel(d){const t=new Date(),k=Math.round((new Date(d.getFullYear(
   if(k===1)return"Demain";const s=d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});return s.charAt(0).toUpperCase()+s.slice(1)}
 const mdiff=(a,b)=>Math.floor(a/60000)-Math.floor(b/60000);   // écart en minutes entières (comme l'heure affichée : secondes ignorées)
 const delayOf=(c,dp)=>c.prognosis&&c.prognosis.departure?Math.max(0,mdiff(parseDate(c.prognosis.departure).getTime(),dp.getTime())):(Number(c.delay)||0);
+const rs=x=>({name:x.name,category:x.category,number:x.number,operator:x.operator,to:x.to});
 function dayTag(d){const t=new Date(),k=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5);
   return k<=0?"":k===1?"demain":d.toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"})}
 function mkStops(pl,origin,dp,dl){
@@ -201,12 +202,12 @@ function connToDep(c){
   const f=c.from,t=c.to,dp=parseDate(f.departure),dl=delayOf(f,dp),p2=f.prognosis&&f.prognosis.platform,stops=mkStops(j.passList,station,dp,dl);
   if(t.arrival){const ta=parseDate(t.arrival),tr=(t.prognosis&&t.prognosis.arrival)?parseDate(t.prognosis.arrival):new Date(ta.getTime()+(Number(t.delay)||0)*60000);
     const k=stops.findIndex((s,i)=>i>0&&same(s.n,dest)),e={n:k>0?stops[k].n:dest,planned:ta,real:tr};if(k>0)stops[k]=e;else stops.push(e)}
-  return{line:lineLabel(j),dest:j.to,planned:dp,delay:dl,pf:f.platform,newPf:(f.platform&&p2&&p2!==f.platform)?p2:null,stops,hasPass:true,conn:true};
+  return{line:lineLabel(j),dest:j.to,planned:dp,delay:dl,pf:f.platform,newPf:(f.platform&&p2&&p2!==f.platform)?p2:null,stops,hasPass:true,conn:true,op:j.operator||"",rawSrc:{from:f,to:t,train:rs(j)}};
 }
 function sbToDep(x){   // un départ du tableau de la gare, gardé seulement s'il passe par la destination
   const s=x.stop,dp=parseDate(s.departure),dl=delayOf(s,dp),p2=s.prognosis&&s.prognosis.platform,stops=mkStops(x.passList,station,dp,dl);
   const k=stops.findIndex((q,i)=>i>0&&same(q.n,dest));if(k<1)return null;
-  return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops:stops.slice(0,k+1),hasPass:true,conn:true};
+  return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops:stops.slice(0,k+1),hasPass:true,conn:true,op:x.operator||"",rawSrc:{stop:s,train:rs(x)}};
 }
 // ---- Journal des retards : on fige les retards relevés (de -3 h à +2 h) dans la mémoire de l'appareil ----
 const JKEY="journal",jKey=d=>d.planned.toISOString()+"|"+d.line+"|"+station+"|"+d.dest;
@@ -272,7 +273,7 @@ async function load(){
       rawFull=JSON.stringify(sb.slice(0,2).map(x=>({category:x.category,number:x.number,name:x.name,to:x.to,operator:x.operator,stop:x.stop,passList:(x.passList||[]).slice(0,3)})),null,1);
       live=sb.filter(x=>x.stop&&x.stop.departure).map(x=>{
         const s=x.stop,p2=s.prognosis&&s.prognosis.platform,dp=parseDate(s.departure),dl=delayOf(s,dp);
-        return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops:mkStops(x.passList,station,dp,dl),hasPass:(x.passList||[]).length>0}}).filter(d=>d.planned.getTime()<=end);
+        return{line:lineLabel(x),dest:x.to,planned:dp,delay:dl,pf:s.platform,newPf:(s.platform&&p2&&p2!==s.platform)?p2:null,stops:mkStops(x.passList,station,dp,dl),hasPass:(x.passList||[]).length>0,op:x.operator||"",rawSrc:{stop:s,train:rs(x)}}}).filter(d=>d.planned.getTime()<=end);
       updated=new Date();
     }
     cache.set(key,{live:live.slice(),raw,rawFull,t:Date.now()});journalSave(live);if(cache.size>30)cache.delete(cache.keys().next().value);
@@ -322,7 +323,9 @@ function openDetail(i){
   const dep=new Date(d.planned.getTime()+d.delay*60000);
   $("det").innerHTML=`<div class="dh"><span class="line" style="${bub(d.line)}">${esc(d.line)}</span><div><b>Vers ${esc(d.dest)}</b><small>Départ ${fmt(dep)}${d.delay?" (+"+d.delay+" min)":""}${d.pf?" · Voie "+esc(d.pf):""}</small></div></div>
    <div class="tl" style="--lc:${LINES[d.line].color}">${passed.length?`<details class="passed"><summary>${passed.length} gare${passed.length>1?"s":""} déjà passée${passed.length>1?"s":""}</summary>${passed.map(row).join("")}</details>`:""}${rest.map(row).join("")}</div>
-   <button class="close" id="closeDet">Fermer</button>`;
+   <button class="close" id="rawBtn">Copier les données brutes de ce train</button><button class="close" id="closeDet">Fermer</button>`;
+  $("rawBtn").onclick=async()=>{const t=JSON.stringify({affiche:{ligne:d.line,depart_prevu:d.planned.toISOString(),retard_affiche:d.delay,maintenant:new Date().toISOString(),donnees_de:updated&&updated.toISOString()},api:d.rawSrc||null},null,1);
+    try{await navigator.clipboard.writeText(t);toast("Copié : colle-le dans le chat.")}catch(e){prompt("Copie ce texte :",t)}};
   $("closeDet").onclick=()=>$("detBg").classList.remove("open");$("detBg").classList.add("open");
 }
 $("detBg").onclick=e=>{if(e.target===$("detBg"))$("detBg").classList.remove("open")};
