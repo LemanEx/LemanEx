@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Léman Express</title>
-<meta name="theme-color" content="#0b2a3b">
+<meta name="theme-color" content="#2a58b8">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Léman">
@@ -14,9 +14,10 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
 <style>
-:root{--bg:#eaf1f4;--card:#fff;--ink:#10222d;--muted:#6b7f8b;--line:#e3ecf0;--accent:#33b5e5;--late-ink:#9a6500;--info-ink:#0b4a73;
- --hdr:linear-gradient(135deg,#0b2a3b,#14506b);--tc:#0b2a3b}
-html[data-mode=dark]{--bg:#0d1820;--card:#15252f;--ink:#e8f1f5;--muted:#8fa6b3;--line:#243844;--late-ink:#ffc34d;--info-ink:#8fd0f5}
+:root{--bg:#f3f5f9;--card:#fff;--ink:#14181f;--muted:#6b7585;--line:#e4e8ef;--accent:#33b5e5;--late-ink:#9a6500;--info-ink:#0b4a73;
+ --hdr:#2a58b8;--tc:#2a58b8}
+html[data-mode=dark]{--bg:#121317;--card:#1c1e24;--ink:#eef0f4;--muted:#9aa3b0;--line:#2b2f37;--late-ink:#ffc34d;--info-ink:#8fd0f5}
+html[data-theme=neutral][data-mode=dark]{--hdr:#1f3f86;--tc:#1f3f86}
 html[data-theme=fr]{--hdr:linear-gradient(rgba(5,15,30,.32),rgba(5,15,30,.32)),linear-gradient(90deg,#0a3a8a 0%,#ffffff 50%,#e0262b 100%);--tc:#0a3a8a}
 html[data-theme=ch]{--hdr:linear-gradient(rgba(5,15,30,.3),rgba(5,15,30,.3)),linear-gradient(90deg,#d8001c 0%,#ffffff 100%);--tc:#c8102e}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
@@ -143,12 +144,14 @@ details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
 .swap{display:grid;place-items:center;padding:0;line-height:1;cursor:pointer}
 .swap svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .route .pill{height:40px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700}
+.brand img{width:30px;height:30px;border-radius:9px;box-shadow:0 1px 6px rgba(0,0,0,.25);background:#fff}
 </style>
 </head>
 <body>
 <div id="app" data-tab="horaires">
  <header>
-  <div class="top"><span>Léman Express</span><span class="tr"><span id="clock"></span>
+  <div class="top"><span class="brand"><img src="icons/icon-192.png" alt="">Léman Express</span><span class="tr"><span id="clock"></span>
    <button class="htoggle" id="hToggle" aria-label="Replier l'en-tête" aria-expanded="true"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button></span></div>
   <div class="tabtitle" id="tabTitle"></div>
   <div class="hsum" id="hsum" role="button" tabindex="0" aria-label="Déplier l'en-tête"></div>
