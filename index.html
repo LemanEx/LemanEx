@@ -24,7 +24,7 @@ html[data-theme=ch]{--hdr:linear-gradient(rgba(5,15,30,.3),rgba(5,15,30,.3)),lin
 html,body{height:100%}
 html{background:var(--card)}
 body{font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;color:#fff;overflow:hidden}
-#app{height:100%;display:flex;flex-direction:column;max-width:560px;margin:0 auto}
+#app{height:100%;height:100dvh;display:flex;flex-direction:column;max-width:560px;margin:0 auto}
 header{background:var(--hdr);position:relative;flex:none;padding:calc(18px + env(safe-area-inset-top)) 20px 42px;text-shadow:0 1px 10px rgba(0,0,0,.45)}
 .top{display:flex;justify-content:space-between;font-size:15px;opacity:.92}
 h1{font-size:34px;line-height:1.05;font-weight:700;letter-spacing:-.02em;margin-top:14px}
@@ -149,6 +149,7 @@ details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
 .brand img{width:38px;height:38px;border-radius:11px;box-shadow:0 1px 6px rgba(0,0,0,.25);background:#fff}
 *{touch-action:manipulation}   /* plus de zoom au double-tap ; le pincement pour zoomer reste possible */
 button,nav,.dep,.chip,.pill,.dayban,.htoggle,.hsum{-webkit-user-select:none;user-select:none}
+html.sa #app{height:var(--app-h)}   /* appli installée : on force la hauteur réelle de l'écran */
 </style>
 </head>
 <body>
@@ -392,7 +393,7 @@ function openDetail(i){
 }
 $("detBg").onclick=e=>{if(e.target===$("detBg"))$("detBg").classList.remove("open")};
 $("list").addEventListener("click",e=>{const c=e.target.closest(".dep");if(c)openDetail(+c.dataset.i)});
-$("diagBtn").onclick=async()=>{const t=rawFull||"Aucune donnée reçue (mode démo ou erreur).";try{await navigator.clipboard.writeText(t);toast("Diagnostic copié : colle-le dans le chat.")}catch(e){prompt("Copie ce texte :",t)}};
+$("diagBtn").onclick=async()=>{const t=JSON.stringify(screenInfo())+"\n"+(rawFull||"Aucune donnée reçue (mode démo ou erreur).");try{await navigator.clipboard.writeText(t);toast("Diagnostic copié : colle-le dans le chat.")}catch(e){prompt("Copie ce texte :",t)}};
 $("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(b){filter=b.dataset.l;render()}});
 
 // ---- Affichage du journal ----
@@ -482,6 +483,21 @@ document.querySelectorAll("nav button[data-v]").forEach(b=>b.onclick=()=>{
 const bg=$("sheetBg");$("fab").onclick=()=>bg.classList.add("open");$("closeSheet").onclick=()=>bg.classList.remove("open");
 bg.onclick=e=>{if(e.target===bg)bg.classList.remove("open")};
 document.addEventListener("keydown",e=>{if(e.key==="Escape")document.querySelectorAll(".sheet-bg.open").forEach(x=>x.classList.remove("open"))});
+// ---- App installée sur l'écran d'accueil : on occupe toute la hauteur de l'écran (pas d'espace sous le menu) ----
+function fitApp(){
+  const sa=navigator.standalone||matchMedia("(display-mode: standalone)").matches;
+  if(!sa)return;
+  const portrait=matchMedia("(orientation: portrait)").matches,full=portrait?Math.max(screen.width,screen.height):Math.min(screen.width,screen.height);
+  document.documentElement.classList.add("sa");
+  document.documentElement.style.setProperty("--app-h",Math.max(window.innerHeight,full)+"px");
+}
+fitApp();addEventListener("resize",fitApp);addEventListener("orientationchange",()=>setTimeout(fitApp,250));
+function screenInfo(){
+  const p=document.createElement("div");p.style.cssText="position:fixed;visibility:hidden;padding-bottom:env(safe-area-inset-bottom);padding-top:env(safe-area-inset-top)";document.body.appendChild(p);
+  const cs=getComputedStyle(p),o={ecran:{innerH:innerHeight,screenH:screen.height,screenW:screen.width,vvH:window.visualViewport?Math.round(visualViewport.height):null,
+    appBottom:Math.round($("app").getBoundingClientRect().bottom),safeBottom:cs.paddingBottom,safeTop:cs.paddingTop,standalone:!!(navigator.standalone||matchMedia("(display-mode: standalone)").matches)}};
+  p.remove();return o;
+}
 function setHdr(c){const a=$("app");a.classList.toggle("hcol",c);$("hToggle").setAttribute("aria-expanded",String(!c));$("hToggle").setAttribute("aria-label",c?"Déplier l'en-tête":"Replier l'en-tête");store.set("hcol",c)}
 $("hToggle").onclick=()=>setHdr(!$("app").classList.contains("hcol"));
 $("hsum").onclick=()=>setHdr(false);$("hsum").onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();setHdr(false)}};
