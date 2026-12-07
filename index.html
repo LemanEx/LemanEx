@@ -166,6 +166,19 @@ html.sa #app{height:var(--app-h)}   /* appli installée : on force la hauteur r�
 @media (min-width:900px){#locBtn .lt{display:inline}}
 #locBtn.ok{border-color:#34c759;box-shadow:0 0 0 2px rgba(52,199,89,.35)}
 #locBtn.ok svg{stroke:#34c759;fill:#34c759}
+.hero{background:var(--card);border-radius:22px;padding:18px 20px;margin-bottom:14px;cursor:pointer;box-shadow:0 1px 0 var(--line),0 8px 24px rgba(0,0,0,.07);transition:transform .12s}
+.hero:active{transform:scale(.985)}
+.hero .hl{font-size:13px;color:var(--muted)}
+.hcd{font-size:34px;font-weight:800;letter-spacing:-.02em;line-height:1.15;margin:2px 0 12px;font-variant-numeric:tabular-nums}
+.hcd.urgent{color:#e5484d}
+.hrow{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:600}
+.hrow .hv{margin-left:auto;font-weight:500;font-size:14px;color:var(--muted)}
+.hgrid{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.hgrid .v{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}.hgrid .v small{font-size:13px;font-weight:700}
+.hero .alert{margin-top:12px}
+.sect{font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:6px 4px 10px}
+.meta .cd{font-weight:600;color:var(--ink)}
+@media (min-width:900px){#list>.hero,#list>.sect{grid-column:1/-1}#list>.hero{max-width:640px}}
 </style>
 </head>
 <body>
@@ -364,6 +377,26 @@ function towards(d){
   const a=STATIONS.findIndex(s=>s.n===station),b=STATIONS.findIndex(s=>s.n===dest);
   return norm(d.dest).includes(b>a?"evian":"coppet");
 }
+// ---- Compte à rebours ----
+function cdText(ms,m){
+  if(ms<=-30000)return m==="row"?"":"Parti";
+  if(ms<60000)return m==="hero"?"Départ imminent":"dans moins d'1 min";
+  const s=Math.floor(ms/1000),mn=Math.floor(s/60),hh=Math.floor(mn/60);
+  if(m==="hero"){
+    if(ms<300000)return "Dans "+mn+" min "+pad(s%60)+" s";      // moins de 5 min : on compte les secondes
+    return hh>=1?"Dans "+hh+" h "+pad(mn%60):"Dans "+mn+" min";
+  }
+  return hh>=1?"dans "+hh+" h "+pad(mn%60):"dans "+mn+" min";
+}
+function cdTick(){
+  const now=Date.now();let re=false;
+  document.querySelectorAll(".cd").forEach(el=>{
+    const ms=+el.dataset.t-now,m=el.dataset.m,t=cdText(ms,m);
+    if(el.textContent!==t)el.textContent=t;
+    if(m==="hero"){el.classList.toggle("urgent",ms<120000&&ms>-30000);if(ms<-30000)re=true}
+  });
+  if(re)render();     // le train est parti : la carte passe au suivant
+}
 function render(){
   $("stationName").textContent=station;
   const stt=startDate(),isNow=when.time==="now"&&when.date===ymd(new Date());
@@ -375,13 +408,22 @@ function render(){
   const L=$("list");
   if(src==="live"&&loading){L.innerHTML=`<div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div>`;return}
   if(src==="live"&&error&&!live.length){L.innerHTML=`<div class="empty">${esc(error)}</div>`;return}
-  curList=all.filter(d=>filter==="all"||d.line===filter).slice(0,120);
+  curList=all.filter(d=>filter==="all"||d.line===filter).filter(d=>!isNow||d.planned.getTime()+d.delay*60000>=Date.now()-30000).slice(0,120);
   let body,prevDay=ymd(new Date());
+  const heroIdx=isNow&&curList.length?0:-1;
   if(curList.length)body=curList.map((d,i)=>{
     const real=new Date(d.planned.getTime()+d.delay*60000),lv=src==="live",dk=ymd(real),ban=dk!==prevDay?(prevDay=dk,`<div class="dayban">${esc(bannerLabel(real))}</div>`):"";
     const arr=(dest&&dest!==station)?d.stops.slice(1).find(s=>same(s.n,dest)):null,am=arr?Math.max(0,mdiff(arr.real.getTime(),arr.planned.getTime())):0;
-    return ban+`<div class="dep ${real.getTime()<Date.now()?"past":""}" data-i="${i}"><div class="time ${d.delay?"late":""}">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
-     <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="${bub(d.line)}">${esc(d.line)}</span>${[d.pf?"Voie "+esc(d.pf):"",real.getTime()<Date.now()?"parti":""].filter(Boolean).join(" · ")}</div></div>
+    const msLeft=real.getTime()-Date.now(),sect=(heroIdx>=0&&i===1)?'<div class="sect">Ensuite</div>':"";
+    if(i===heroIdx)return `<div class="hero" data-i="${i}"><div class="hl">Prochain train</div>
+      <div class="hcd cd ${msLeft<120000?"urgent":""}" data-t="${real.getTime()}" data-m="hero">${cdText(msLeft,"hero")}</div>
+      <div class="hrow"><span class="line" style="${bub(d.line)}">${esc(d.line)}</span><span>vers ${esc(d.dest)}</span>${d.pf?`<span class="hv">Voie ${esc(d.pf)}</span>`:""}</div>
+      <div class="hgrid"><div><div class="hl">Départ</div><div class="v ${d.delay?"late":""}">${fmt(real)}${d.delay?` <small>(+${d.delay} min)</small>`:""}</div></div>
+      ${arr?`<div style="text-align:right"><div class="hl">Arrivée à ${esc(dest)}</div><div class="v ${am>0?"late":""}">${fmt(arr.real)}${am>0?` <small>(+${am} min)</small>`:""}</div></div>`:""}</div>
+      ${d.delay?`<div class="alert">${lv?(d.rec?`Retard de ${d.delay} min (relevé enregistré par l'app)`:`Retard de ${d.delay} min annoncé par les CFF`):`Retard de ${d.delay} min (exemple de démo)`}</div>`:""}
+      ${d.newPf?`<div class="alert">Changement de voie : ${esc(d.pf)} → ${esc(d.newPf)} (annonce CFF)</div>`:""}</div>`;
+    return sect+ban+`<div class="dep ${real.getTime()<Date.now()?"past":""}" data-i="${i}"><div class="time ${d.delay?"late":""}">${fmt(real)}${d.delay?`<s>${fmt(d.planned)}</s>`:""}</div>
+     <div><div class="dest">${esc(d.dest)}</div><div class="meta"><span class="line" style="${bub(d.line)}">${esc(d.line)}</span>${[msLeft<864e5&&msLeft>-30000?`<span class="cd" data-t="${real.getTime()}" data-m="row">${cdText(msLeft,"row")}</span>`:"",d.pf?"Voie "+esc(d.pf):"",real.getTime()<Date.now()?"parti":""].filter(Boolean).join(" · ")}</div></div>
      ${d.delay?`<span class="badge b-late">+${d.delay} min</span>`:`<span class="badge b-ok">À l'heure</span>`}
      ${arr?`<div class="arr">Arrivée à ${esc(dest)} à <b class="${am>0?"late":""}">${fmt(arr.real)}</b>${am>0?` <span class="late">(+${am} min)</span>`:""}</div>`:""}
      ${d.delay?`<div class="alert">${lv?(d.rec?`Retard de ${d.delay} min (relevé enregistré par l'app)`:`Retard de ${d.delay} min annoncé par les CFF`):`Retard de ${d.delay} min (exemple de démo)`}</div>`:""}
@@ -408,7 +450,7 @@ function openDetail(i){
   $("closeDet").onclick=()=>$("detBg").classList.remove("open");$("detBg").classList.add("open");
 }
 $("detBg").onclick=e=>{if(e.target===$("detBg"))$("detBg").classList.remove("open")};
-$("list").addEventListener("click",e=>{const c=e.target.closest(".dep");if(c)openDetail(+c.dataset.i)});
+$("list").addEventListener("click",e=>{const c=e.target.closest(".dep,.hero");if(c)openDetail(+c.dataset.i)});
 $("diagBtn").onclick=async()=>{const t=JSON.stringify(screenInfo())+"\n"+(rawFull||"Aucune donnée reçue (mode démo ou erreur).");try{await navigator.clipboard.writeText(t);toast("Diagnostic copié : colle-le dans le chat.")}catch(e){prompt("Copie ce texte :",t)}};
 $("chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(b){filter=b.dataset.l;render()}});
 
@@ -521,6 +563,8 @@ $("hsum").onclick=()=>setHdr(false);$("hsum").onkeydown=e=>{if(e.key==="Enter"||
 setHdr(store.get("hcol",false));
 function tick(){$("clock").textContent=fmt(new Date())}
 tick();setInterval(()=>{tick();render()},30000);
+setInterval(()=>{if(!document.hidden)cdTick()},1000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){cdTick();render()}});
 function applySrc(){document.querySelectorAll("#srcBtns .pill").forEach(b=>b.classList.toggle("cur",b.dataset.s===src))}
 $("srcBtns").onclick=e=>{const b=e.target.closest("[data-s]");if(!b)return;src=b.dataset.s;store.set("src",src);applySrc();live=[];load()};
 applyTheme();applySrc();load();setInterval(()=>{if(!document.hidden)load()},180000);
