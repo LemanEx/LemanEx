@@ -183,6 +183,10 @@ html.sa #app{height:var(--app-h)}   /* appli installée : on force la hauteur r�
 html[data-mode=dark] .note{color:#d2b5f5}
 .hero .note{margin-top:12px}
 .lg-arrow{margin:0 6px 0 -2px;color:var(--muted);font-weight:700}
+.note{display:flex;align-items:center;gap:10px;font-weight:500}
+.note b{font-weight:700}
+.note .wait{margin-left:auto;font-weight:700;background:rgba(123,63,184,.2);padding:2px 9px;border-radius:999px}
+.note .wait.tight{background:rgba(242,161,0,.25);color:var(--late-ink)}
 </style>
 </head>
 <body>
@@ -245,9 +249,10 @@ const getFollowed=()=>Object.keys(LINES).filter(l=>!store.get("muted",[]).includ
 const TERC="background:#7b3fb8;color:#fff",OTHC="background:#5f6b7a;color:#fff";
 const bub=l=>LINES[l]?`background:${LINES[l].color};color:${LINES[l].ink||"#fff"}`:TERC;
 const legStyle=l=>LINES[l.line]?bub(l.line):(/^TER/i.test(l.cat||"")?TERC:OTHC);
-const bubbles=d=>(d.legs&&d.legs.length>1?d.legs:[{line:d.line,cat:""}]).map(l=>`<span class="line" style="${legStyle(l)}">${esc(l.line)}</span>`).join('<span class="lg-arrow">›</span>');
-const chgNote=d=>!d.legs||d.legs.length<2?"":d.legs.slice(1).map((l,k)=>{const p=d.legs[k],w=(l.dep&&p.arr)?Math.round((l.dep-p.arr)/60000):null;
-  return `<div class="note">Changement à ${esc(l.depStation)}${w!=null&&w>=0?" · "+w+" min d'attente":""}${/^TER/i.test(l.cat||"")?" · TER":""}</div>`}).join("");
+const legLabel=l=>LINES[l.line]?l.line:(/^TER/i.test(l.cat||"")?"TER":l.line);
+const bubbles=d=>(d.legs&&d.legs.length>1?d.legs:[{line:d.line,cat:""}]).map(l=>`<span class="line" style="${legStyle(l)}">${esc(legLabel(l))}</span>`).join('<span class="lg-arrow">›</span>');
+const chgNote=d=>!d.legs||d.legs.length<2?"":d.legs.slice(1).map((l,k)=>{const p=d.legs[k],w=(l.dep&&p.arr)?mdiff(l.dep.getTime(),p.arr.getTime()):null;
+  return `<div class="note"><b>${esc(l.depStation)}</b><span>${p.arr?fmt(p.arr):"?"} → ${l.dep?fmt(l.dep):"?"}</span>${w!=null?`<span class="wait ${w<=3?"tight":""}">${w} min</span>`:""}</div>`}).join("");
 
 // ---- Départs de démonstration (avec arrêts intermédiaires) ----
 function demoDeps(){
@@ -296,6 +301,7 @@ async function resolveId(name){
   if(!s)throw new Error("gare introuvable");ids[name]=s.id;store.set("ids",ids);return s.id;
 }
 let loadTok=0;
+const rt=(cp,k)=>{if(!cp||!cp[k])return null;const p=parseDate(cp[k]),pr=cp.prognosis&&cp.prognosis[k];return pr?parseDate(pr):new Date(p.getTime()+(Number(cp.delay)||0)*60000)};
 function legStops(s,startName,dp,dl){
   let st=mkStops(s.journey.passList,startName,dp,dl);
   const an=s.arrival&&s.arrival.station&&s.arrival.station.name;
@@ -307,7 +313,7 @@ function connToDep(c){
   if(!secs.length||!c.from||!c.to||!c.from.departure)return null;
   const j=secs[0].journey,f=c.from,t=c.to,dp=parseDate(f.departure),dl=delayOf(f,dp),p2=f.prognosis&&f.prognosis.platform;
   const legs=secs.map(s=>{const sd=s.departure||{},sa=s.arrival||{};
-    return{line:lineLabel(s.journey),cat:s.journey.category||"",to:s.journey.to,depStation:(sd.station&&sd.station.name)||"",dep:sd.departure?parseDate(sd.departure):null,arr:sa.arrival?parseDate(sa.arrival):null}});
+    return{line:lineLabel(s.journey),cat:s.journey.category||"",to:s.journey.to,depStation:(sd.station&&sd.station.name)||"",dep:rt(sd,"departure"),arr:rt(sa,"arrival")}});
   let stops=legStops(secs[0],station,dp,dl);
   for(let k=1;k<secs.length;k++)stops=stops.concat(legStops(secs[k],legs[k].depStation||station,legs[k].dep||dp,0).slice(1));
   if(t.arrival){const ta=parseDate(t.arrival),tr=(t.prognosis&&t.prognosis.arrival)?parseDate(t.prognosis.arrival):new Date(ta.getTime()+(Number(t.delay)||0)*60000);
@@ -463,8 +469,8 @@ function openDetail(i){
   let stops=d.stops.slice();
   if(dest&&dest!==station){const k=stops.findIndex((s,j)=>j>0&&same(s.n,dest));if(k>0)stops=stops.slice(0,k+1)}
   const now=Date.now(),passed=stops.filter((s,j)=>j<stops.length-1&&s.real.getTime()<now),rest=stops.filter(s=>!passed.includes(s));
-  const row=s=>{const m=Math.max(0,mdiff(s.real.getTime(),s.planned.getTime())),tg=dest&&dest!==station&&s!==stops[0]&&same(s.n,dest),chg=!!(d.legs&&d.legs.slice(1).some(l=>same(l.depStation,s.n)));
-    return `<div class="stop ${tg?"target":""}"><span>${esc(s.n)}${tg?"<em>Ton arrivée</em>":chg?"<em>Changement</em>":""}</span><span class="st ${m>0?"late":""}">${fmt(s.real)}${m>0?` <small>(+${m} min)</small>`:""}</span></div>`};
+  const row=s=>{const m=Math.max(0,mdiff(s.real.getTime(),s.planned.getTime())),tg=dest&&dest!==station&&s!==stops[0]&&same(s.n,dest),ci=d.legs?d.legs.slice(1).findIndex(l=>same(l.depStation,s.n)):-1,chg=ci>=0,cl=chg?d.legs[ci+1]:null,cq=chg?d.legs[ci]:null,cw=(cl&&cl.dep&&cq&&cq.arr)?mdiff(cl.dep.getTime(),cq.arr.getTime()):null;
+    return `<div class="stop ${tg?"target":""}"><span>${esc(s.n)}${tg?"<em>Ton arrivée</em>":chg?"<em>Changement</em>":""}</span><span class="st ${m>0?"late":""}">${chg&&cl&&cl.dep&&cq&&cq.arr?`${fmt(cq.arr)} → ${fmt(cl.dep)}${cw!=null?` <small>${cw} min</small>`:""}`:`${fmt(s.real)}${m>0?` <small>(+${m} min)</small>`:""}`}</span></div>`};
   const dep=new Date(d.planned.getTime()+d.delay*60000);
   $("det").innerHTML=`<div class="dh">${bubbles(d)}<div><b>Vers ${esc(d.dest)}</b><small>Départ ${fmt(dep)}${d.delay?" (+"+d.delay+" min)":""}${d.pf?" · Voie "+esc(d.pf):""}</small></div></div>
    <div class="tl" style="--lc:${(LINES[d.line]||{}).color||"#7b3fb8"}">${passed.length?`<details class="passed"><summary>${passed.length} gare${passed.length>1?"s":""} déjà passée${passed.length>1?"s":""}</summary>${passed.map(row).join("")}</details>`:""}${rest.map(row).join("")}</div>
