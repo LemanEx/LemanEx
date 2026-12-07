@@ -150,6 +150,20 @@ details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
 *{touch-action:manipulation}   /* plus de zoom au double-tap ; le pincement pour zoomer reste possible */
 button,nav,.dep,.chip,.pill,.dayban,.htoggle,.hsum{-webkit-user-select:none;user-select:none}
 html.sa #app{height:var(--app-h)}   /* appli installée : on force la hauteur réelle de l'écran */
+#locBtn{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}
+#locBtn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#locBtn .lt{display:none}
+@keyframes lp{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.25);opacity:.55}}
+#locBtn.busy svg{animation:lp .9s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){#locBtn.busy svg{animation:none}}
+@media (max-width:899px){
+  .hb-in{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+  .hb-in h1{grid-column:1;grid-row:1}
+  .hb-in .row-actions{grid-column:2;grid-row:1;margin-top:14px;align-self:center}
+  .hb-in .sub,.hb-in .route,.hb-in .when{grid-column:1/-1}
+  #locBtn{width:44px;height:44px;padding:0;border-radius:50%}
+}
+@media (min-width:900px){#locBtn .lt{display:inline}}
 </style>
 </head>
 <body>
@@ -167,7 +181,7 @@ html.sa #app{height:var(--app-h)}   /* appli installée : on force la hauteur r�
    <label><span>Vers</span><select class="pill" id="destSelect" aria-label="Gare d'arrivée"></select></label></div>
   <div class="when"><button class="pill" id="dateBtn"><span id="dateLbl">Aujourd'hui</span><input type="date" id="dateIn" aria-label="Choisir la date"></button>
    <select class="pill" id="timeSel" aria-label="Heure de départ"></select></div>
-  <div class="row-actions"><button class="pill" id="locBtn">Ma position</button></div>
+  <div class="row-actions"><button class="pill" id="locBtn" aria-label="Ma position" title="Ma position"><svg viewBox="0 0 24 24"><path d="M20.5 3.5l-17 7.2 6.8 2.1 2.1 6.8z"/></svg><span class="lt">Ma position</span></button></div>
   </div></div>
  </header>
  <main>
@@ -444,16 +458,17 @@ $("swapBtn").onclick=()=>{if(!dest){toast("Choisis d'abord une destination.");re
 
 // ---- Position : gare la plus proche + pays ----
 function locate(silent){
-  if(!navigator.geolocation||!window.isSecureContext){if(!silent)toast("Localisation : il faut https ou localhost.");return}
-  navigator.geolocation.getCurrentPosition(p=>{
+  if(!navigator.geolocation||!window.isSecureContext){locDone();if(!silent)toast("Localisation : il faut https ou localhost.");return}
+  navigator.geolocation.getCurrentPosition(p=>{locDone();
     const la=p.coords.latitude,lo=p.coords.longitude,dist=s=>Math.hypot((s.lat-la)*111,(s.lon-lo)*77);
     const near=[...STATIONS].sort((a,b)=>dist(a)-dist(b))[0], far=dist(near)>25;
     store.set("geoCountry",far?null:near.c);applyTheme();
     if(far){if(!silent)toast("Aucune gare Léman Express à moins de 25 km.");return}
     if(!silent){station=near.n;store.set("station",station);$("stationSelect").value=station;if(dest===station){dest="";store.set("dest","");$("destSelect").value=""}filter="all";live=[];load()}
-  },err=>{if(!silent)toast(err.code===1?"Localisation refusée : autorise-la dans le navigateur.":"Position indisponible.")},{timeout:10000,maximumAge:60000});
+  },err=>{locDone();if(!silent)toast(err.code===1?"Localisation refusée : autorise-la dans le navigateur.":"Position indisponible.")},{timeout:10000,maximumAge:60000});
 }
-$("locBtn").onclick=()=>locate(false);
+const locDone=()=>$("locBtn").classList.remove("busy");
+$("locBtn").onclick=()=>{$("locBtn").classList.add("busy");locate(false)};
 
 // ---- Thèmes : pays + clair/sombre ----
 const dq=window.matchMedia("(prefers-color-scheme: dark)");
