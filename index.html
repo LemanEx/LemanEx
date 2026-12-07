@@ -22,16 +22,17 @@ html[data-theme=fr]{--hdr:linear-gradient(rgba(5,15,30,.32),rgba(5,15,30,.32)),l
 html[data-theme=ch]{--hdr:linear-gradient(rgba(5,15,30,.3),rgba(5,15,30,.3)),linear-gradient(90deg,#d8001c 0%,#ffffff 100%);--tc:#c8102e}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
-body{font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;background:var(--hdr) fixed;color:#fff;padding-top:env(safe-area-inset-top);overflow:hidden}
+html{background:var(--card)}
+body{font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;color:#fff;overflow:hidden}
 #app{height:100%;display:flex;flex-direction:column;max-width:560px;margin:0 auto}
-header{padding:18px 20px 16px;text-shadow:0 1px 10px rgba(0,0,0,.45)}
+header{background:var(--hdr);position:relative;flex:none;padding:calc(18px + env(safe-area-inset-top)) 20px 42px;text-shadow:0 1px 10px rgba(0,0,0,.45)}
 .top{display:flex;justify-content:space-between;font-size:15px;opacity:.92}
 h1{font-size:34px;line-height:1.05;font-weight:700;letter-spacing:-.02em;margin-top:14px}
 .sub{font-size:14px;opacity:.9;margin-top:4px}
 .row-actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .pill{border:1px solid rgba(255,255,255,.4);background:rgba(8,20,32,.42);backdrop-filter:blur(6px);color:#fff;padding:9px 14px;border-radius:999px;font-size:14px;font-family:inherit;text-shadow:none;max-width:100%}
 select.pill{appearance:none;padding-right:14px}select.pill option{color:#10222d}
-main{flex:1;overflow-y:auto;background:var(--bg);color:var(--ink);border-radius:26px 26px 0 0;padding:18px 14px 110px}
+main{flex:1;min-height:0;overflow-y:auto;background:var(--bg);color:var(--ink);border-radius:26px 26px 0 0;padding:18px 14px 44px;margin-top:-26px;position:relative}
 .view{display:none}.view.active{display:block}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 4px 14px}
 .chip{flex:none;border:0;background:var(--card);color:var(--ink);padding:8px 14px;border-radius:999px;font-weight:600;font-size:14px;font-family:inherit}
@@ -54,7 +55,7 @@ main{flex:1;overflow-y:auto;background:var(--bg);color:var(--ink);border-radius:
 input[type=checkbox]{width:44px;height:26px;appearance:none;background:#8a9ba5;border-radius:999px;position:relative;transition:.2s}
 input[type=checkbox]::after{content:"";position:absolute;width:20px;height:20px;border-radius:50%;background:#fff;top:3px;left:3px;transition:.2s}
 input[type=checkbox]:checked{background:#1f9d6b}input[type=checkbox]:checked::after{left:21px}
-nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:560px;background:var(--card);display:grid;grid-template-columns:1fr 1fr 78px 1fr 1fr;padding:8px 6px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);align-items:end}
+nav{position:relative;z-index:5;flex:none;width:100%;background:var(--card);display:grid;grid-template-columns:1fr 1fr 78px 1fr 1fr;padding:8px 6px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);align-items:end}
 nav button{border:0;background:none;font-family:inherit;color:var(--muted);font-size:11px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:3px}
 nav button svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 nav button.active{color:var(--ink);font-weight:700}
@@ -106,7 +107,7 @@ details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
   nav button:hover{background:var(--bg)}nav button.active{background:var(--bg);color:var(--ink)}
   #fab{order:10;width:auto;height:auto;margin:auto 0 0;padding:15px;border-radius:14px;border:0;font-size:15px;justify-content:center;gap:10px}
   #fab:hover{filter:brightness(1.08)}
-  header{grid-column:2;grid-row:1;padding:26px 36px 24px}
+  header{grid-column:2;grid-row:1;padding:26px 36px 52px}
   .hb-in{display:grid;grid-template-columns:1fr minmax(420px,540px);column-gap:40px;align-items:end}
   h1{grid-column:1;grid-row:1;font-size:46px;margin-top:10px}
   header .sub{grid-column:1;grid-row:2;font-size:15px}
@@ -115,7 +116,7 @@ details.passed .stop{font-size:14px;padding:7px 0 7px 26px}
   header .when{grid-column:2;grid-row:2}
   .tabtitle{font-size:36px}
   .pill{transition:background .15s}.pill:hover{background:rgba(8,20,32,.6)}.card .pill:hover{background:var(--line)}
-  main{grid-column:2;grid-row:2;min-height:0;border-radius:28px 0 0 0;padding:28px 36px 40px}
+  main{grid-column:2;grid-row:2;min-height:0;border-radius:28px 0 0 0;padding:28px 36px 40px;margin-top:-28px}
   main>.view{max-width:1150px}
   #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:12px;align-items:start}
   #list>.dayban,#list>.foot,#list>.empty{grid-column:1/-1}
