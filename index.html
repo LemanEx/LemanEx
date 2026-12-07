@@ -164,6 +164,8 @@ html.sa #app{height:var(--app-h)}   /* appli installée : on force la hauteur r�
   #locBtn{width:44px;height:44px;padding:0;border-radius:50%}
 }
 @media (min-width:900px){#locBtn .lt{display:inline}}
+#locBtn.ok{border-color:#34c759;box-shadow:0 0 0 2px rgba(52,199,89,.35)}
+#locBtn.ok svg{stroke:#34c759;fill:#34c759}
 </style>
 </head>
 <body>
@@ -452,9 +454,9 @@ const opt=c=>STATIONS.filter(s=>s.c===c).map(s=>`<option>${esc(s.n)}</option>`).
 const groups=`<optgroup label="Suisse">${opt("CH")}</optgroup><optgroup label="France">${opt("FR")}</optgroup>`;
 $("stationSelect").innerHTML=groups;$("destSelect").innerHTML=`<option value="">Toutes directions</option>`+groups;
 $("stationSelect").value=station;$("destSelect").value=dest;
-$("stationSelect").onchange=e=>{station=e.target.value;store.set("station",station);if(dest===station){dest="";store.set("dest","");$("destSelect").value=""}filter="all";live=[];load()};
+$("stationSelect").onchange=e=>{$("locBtn").classList.remove("ok");station=e.target.value;store.set("station",station);if(dest===station){dest="";store.set("dest","");$("destSelect").value=""}filter="all";live=[];load()};
 $("destSelect").onchange=e=>{dest=e.target.value;store.set("dest",dest);live=[];load()};
-$("swapBtn").onclick=()=>{if(!dest){toast("Choisis d'abord une destination.");return}[station,dest]=[dest,station];store.set("station",station);store.set("dest",dest);$("stationSelect").value=station;$("destSelect").value=dest;live=[];load()};
+$("swapBtn").onclick=()=>{if(!dest){toast("Choisis d'abord une destination.");return}$("locBtn").classList.remove("ok");[station,dest]=[dest,station];store.set("station",station);store.set("dest",dest);$("stationSelect").value=station;$("destSelect").value=dest;live=[];load()};
 
 // ---- Position : gare la plus proche + pays ----
 function locate(silent){
@@ -463,12 +465,12 @@ function locate(silent){
     const la=p.coords.latitude,lo=p.coords.longitude,dist=s=>Math.hypot((s.lat-la)*111,(s.lon-lo)*77);
     const near=[...STATIONS].sort((a,b)=>dist(a)-dist(b))[0], far=dist(near)>25;
     store.set("geoCountry",far?null:near.c);applyTheme();
-    if(far){if(!silent)toast("Aucune gare Léman Express à moins de 25 km.");return}
-    if(!silent){station=near.n;store.set("station",station);$("stationSelect").value=station;if(dest===station){dest="";store.set("dest","");$("destSelect").value=""}filter="all";live=[];load()}
-  },err=>{locDone();if(!silent)toast(err.code===1?"Localisation refusée : autorise-la dans le navigateur.":"Position indisponible.")},{timeout:10000,maximumAge:60000});
+    if(far){$("locBtn").classList.remove("ok");if(!silent)toast("Aucune gare Léman Express à moins de 25 km.");return}
+    if(!silent){$("locBtn").classList.add("ok");station=near.n;store.set("station",station);$("stationSelect").value=station;if(dest===station){dest="";store.set("dest","");$("destSelect").value=""}filter="all";live=[];load()}
+  },err=>{locDone();$("locBtn").classList.remove("ok");if(!silent)toast(err.code===1?"Localisation refusée : autorise-la dans le navigateur.":"Position indisponible.")},{timeout:10000,maximumAge:60000});
 }
 const locDone=()=>$("locBtn").classList.remove("busy");
-$("locBtn").onclick=()=>{$("locBtn").classList.add("busy");locate(false)};
+$("locBtn").onclick=()=>{$("locBtn").classList.remove("ok");$("locBtn").classList.add("busy");locate(false)};
 
 // ---- Thèmes : pays + clair/sombre ----
 const dq=window.matchMedia("(prefers-color-scheme: dark)");
