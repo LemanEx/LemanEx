@@ -249,6 +249,7 @@ const getFollowed=()=>Object.keys(LINES).filter(l=>!store.get("muted",[]).includ
 const TERC="background:#7b3fb8;color:#fff",OTHC="background:#5f6b7a;color:#fff";
 const bub=l=>LINES[l]?`background:${LINES[l].color};color:${LINES[l].ink||"#fff"}`:TERC;
 const legStyle=l=>LINES[l.line]?bub(l.line):(/^TER/i.test(l.cat||"")?TERC:OTHC);
+const legColor=L=>LINES[L.line]?LINES[L.line].color:(/^TER/i.test(L.cat||"")?"#7b3fb8":"#5f6b7a");
 const legLabel=l=>LINES[l.line]?l.line:(/^TER/i.test(l.cat||"")?"TER":l.line);
 const bubbles=d=>(d.legs&&d.legs.length>1?d.legs:[{line:d.line,cat:""}]).map(l=>`<span class="line" style="${legStyle(l)}">${esc(legLabel(l))}</span>`).join('<span class="lg-arrow">›</span>');
 const chgNote=d=>!d.legs||d.legs.length<2?"":d.legs.slice(1).map((l,k)=>{const p=d.legs[k],w=(l.dep&&p.arr)?mdiff(l.dep.getTime(),p.arr.getTime()):null;
@@ -257,7 +258,7 @@ const chgNote=d=>!d.legs||d.legs.length<2?"":d.legs.slice(1).map((l,k)=>{const p
 // ---- Départs de démonstration (avec arrêts intermédiaires) ----
 function demoDeps(){
   const i0=STATIONS.findIndex(s=>s.n===station),now=startDate().getTime(),seed=[...station].reduce((a,c)=>a+c.charCodeAt(0),0),out=[];
-  Object.keys(LINES).forEach((l,i)=>LINES[l].ends.filter(e=>e!==station).forEach((dest,k)=>{
+  Object.keys(LINES).filter(l=>LINES[l].ends.every(e=>STATIONS.some(s=>s.n===e))).forEach((l,i)=>LINES[l].ends.filter(e=>e!==station).forEach((dest,k)=>{
     const step=dest===LINES[l].ends[1]?1:-1;
     for(let n=0;n<60;n++){
       const m=2+(seed+i*11+k*7)%20+n*LINES[l].freq,d=((seed+i+k+n)%7===0)?5:((seed+i*3+n)%11===0)?12:0;
@@ -302,10 +303,11 @@ async function resolveId(name){
 }
 let loadTok=0;
 const rt=(cp,k)=>{if(!cp||!cp[k])return null;const p=parseDate(cp[k]),pr=cp.prognosis&&cp.prognosis[k];return pr?parseDate(pr):new Date(p.getTime()+(Number(cp.delay)||0)*60000)};
-function legStops(s,startName,dp,dl){
+function legStops(s,startName,dp,dl,idx){
   let st=mkStops(s.journey.passList,startName,dp,dl);
   const an=s.arrival&&s.arrival.station&&s.arrival.station.name;
   if(an){const i=st.findIndex((q,ix)=>ix>0&&same(q.n,an));if(i>0)st=st.slice(0,i+1)}
+  st.forEach(q=>q.leg=idx);
   return st;
 }
 function connToDep(c){
@@ -314,10 +316,10 @@ function connToDep(c){
   const j=secs[0].journey,f=c.from,t=c.to,dp=parseDate(f.departure),dl=delayOf(f,dp),p2=f.prognosis&&f.prognosis.platform;
   const legs=secs.map(s=>{const sd=s.departure||{},sa=s.arrival||{};
     return{line:lineLabel(s.journey),cat:s.journey.category||"",to:s.journey.to,depStation:(sd.station&&sd.station.name)||"",dep:rt(sd,"departure"),arr:rt(sa,"arrival")}});
-  let stops=legStops(secs[0],station,dp,dl);
-  for(let k=1;k<secs.length;k++)stops=stops.concat(legStops(secs[k],legs[k].depStation||station,legs[k].dep||dp,0).slice(1));
+  let stops=legStops(secs[0],station,dp,dl,0);
+  for(let k=1;k<secs.length;k++)stops=stops.concat(legStops(secs[k],legs[k].depStation||station,legs[k].dep||dp,0,k).slice(1));
   if(t.arrival){const ta=parseDate(t.arrival),tr=(t.prognosis&&t.prognosis.arrival)?parseDate(t.prognosis.arrival):new Date(ta.getTime()+(Number(t.delay)||0)*60000);
-    const k=stops.findIndex((s,i)=>i>0&&same(s.n,dest)),e={n:k>0?stops[k].n:dest,planned:ta,real:tr};if(k>0)stops[k]=e;else stops.push(e)}
+    const k=stops.findIndex((s,i)=>i>0&&same(s.n,dest)),e={n:k>0?stops[k].n:dest,planned:ta,real:tr,leg:k>0?stops[k].leg:secs.length-1};if(k>0)stops[k]=e;else stops.push(e)}
   return{line:lineLabel(j),dest:secs.length>1?((t.station&&t.station.name)||dest):j.to,planned:dp,delay:dl,pf:f.platform,newPf:(f.platform&&p2&&p2!==f.platform)?p2:null,stops,hasPass:true,conn:true,op:j.operator||"",legs:secs.length>1?legs:null,rawSrc:{from:f,to:t,train:rs(j)}};
 }
 function sbToDep(x){   // un départ du tableau de la gare, gardé seulement s'il passe par la destination
@@ -360,14 +362,14 @@ async function load(){
       const acc=[],seen=new Set(),cnt={connexions:0,stationboard:0};let ok=0;
       const push=(d,k,w)=>{seen.add(k);acc.push(d);cnt[w]++};
       const flush=()=>{if(tok!==loadTok)return;acc.sort((a,b)=>a.planned-b.planned);live=acc.slice();updated=new Date();loading=false;render()};
-      const addConn=cs=>{for(const c of cs){if(!c.from||!c.from.departure)continue;const dp=parseDate(c.from.departure),j=((c.sections||[]).find(s=>s.journey)||{}).journey||{},k=c.from.departure+"|"+j.name;
+      const addConn=cs=>{for(const c of cs){if(!c.from||!c.from.departure||(c.sections||[]).filter(s=>s.journey).length>2)continue;const dp=parseDate(c.from.departure),j=((c.sections||[]).find(s=>s.journey)||{}).journey||{},k=c.from.departure+"|"+j.name;
           if(seen.has(k)||dp.getTime()>end)continue;const d=connToDep(c);if(d)push(d,k,"connexions")}flush()};
       const addSb=sb=>{for(const x of sb){if(!x.stop||!x.stop.departure)continue;const dp=parseDate(x.stop.departure),k=x.stop.departure+"|"+x.name;
           if(seen.has(k)||dp.getTime()>end||dp.getTime()<st0.getTime()-6e4)continue;const d=sbToDep(x);if(d)push(d,k,"stationboard")}flush()};
       // 1) trajets proposés par le planificateur (7 tranches de 3 h 30)   2) tous les départs de la gare qui passent par ta destination (8 tranches de 3 h)
       const jobs=[...Array(7)].map((_,i)=>async()=>{
         const t=new Date(st0.getTime()+i*126e5);
-        const r=await fetch(`${API}/connections?from=${encodeURIComponent(id)}&to=${encodeURIComponent(id2)}&date=${ymd(t)}&time=${hm(t)}&limit=16&direct=1&transportations%5B%5D=train`);
+        const r=await fetch(`${API}/connections?from=${encodeURIComponent(id)}&to=${encodeURIComponent(id2)}&date=${ymd(t)}&time=${hm(t)}&limit=16&transportations%5B%5D=train`);
         if(!r.ok)return;const cs=(await r.json()).connections||[];ok++;
         if(i===0){const J=c=>((c.sections||[]).find(s=>s.journey)||{}).journey;
           raw=cs.slice(0,8).map(c=>{const j=J(c)||{};return{cat:j.category,num:j.number,name:j.name,to:j.to}});
@@ -427,12 +429,17 @@ function cdTick(){
   });
   if(re)render();     // le train est parti : la carte passe au suivant
 }
+const lastReal=d=>d.stops.length?d.stops[d.stops.length-1].real.getTime():Infinity;
+function pruneTransfers(list){   // un trajet avec changement est masqué si un train direct part aussi tard et arrive aussi tôt
+  const dir=list.filter(d=>!d.legs);
+  return list.filter(d=>!d.legs||!dir.some(x=>x.planned.getTime()+x.delay*6e4>=d.planned.getTime()+d.delay*6e4&&lastReal(x)<=lastReal(d)));
+}
 function render(){
   $("stationName").textContent=station;
   const stt=startDate(),isNow=when.time==="now"&&when.date===ymd(new Date());
   $("sub").textContent=[dest&&dest!==station?"Vers "+dest:"Toutes directions",isNow?"24 h dès maintenant":"24 h dès "+hm(stt)+(dayTag(stt)?" ("+dayTag(stt)+")":""),src==="live"?"CFF en direct":"démo"].join(" · ");
   $("hsum").textContent=station+(dest&&dest!==station?" → "+dest:"")+" · "+(isNow?"Maintenant":dlabel(ymd(stt))+" "+hm(stt));
-  const fol=getFollowed(),pool=(src==="live"?mergeJournal(live):demoDeps()).filter(d=>d.planned.getTime()+d.delay*60000>=startDate().getTime()-60000),base=pool.filter(d=>d.legs?d.legs.some(l=>LINES[l.line]&&fol.includes(l.line)):(LINES[d.line]&&fol.includes(d.line))),all=base.filter(towards),lines=[...new Set(all.map(d=>d.line))];
+  const fol=getFollowed(),pool=(src==="live"?mergeJournal(live):demoDeps()).filter(d=>d.planned.getTime()+d.delay*60000>=startDate().getTime()-60000),base=pool.filter(d=>d.legs?d.legs.some(l=>LINES[l.line]&&fol.includes(l.line)):(LINES[d.line]&&fol.includes(d.line))),all=pruneTransfers(base.filter(towards)),lines=[...new Set(all.map(d=>d.line))];
   if(filter!=="all"&&!lines.includes(filter))filter="all";
   $("chips").innerHTML=lines.length>1?["all",...lines].map(l=>`<button class="chip ${filter===l?"on":""}" data-l="${l}">${l==="all"?"Toutes":l}</button>`).join(""):"";
   const L=$("list");
@@ -470,7 +477,8 @@ function openDetail(i){
   if(dest&&dest!==station){const k=stops.findIndex((s,j)=>j>0&&same(s.n,dest));if(k>0)stops=stops.slice(0,k+1)}
   const now=Date.now(),passed=stops.filter((s,j)=>j<stops.length-1&&s.real.getTime()<now),rest=stops.filter(s=>!passed.includes(s));
   const row=s=>{const m=Math.max(0,mdiff(s.real.getTime(),s.planned.getTime())),tg=dest&&dest!==station&&s!==stops[0]&&same(s.n,dest),ci=d.legs?d.legs.slice(1).findIndex(l=>same(l.depStation,s.n)):-1,chg=ci>=0,cl=chg?d.legs[ci+1]:null,cq=chg?d.legs[ci]:null,cw=(cl&&cl.dep&&cq&&cq.arr)?mdiff(cl.dep.getTime(),cq.arr.getTime()):null;
-    return `<div class="stop ${tg?"target":""}"><span>${esc(s.n)}${tg?"<em>Ton arrivée</em>":chg?"<em>Changement</em>":""}</span><span class="st ${m>0?"late":""}">${chg&&cl&&cl.dep&&cq&&cq.arr?`${fmt(cq.arr)} → ${fmt(cl.dep)}${cw!=null?` <small>${cw} min</small>`:""}`:`${fmt(s.real)}${m>0?` <small>(+${m} min)</small>`:""}`}</span></div>`};
+    return `<div class="stop ${tg?"target":""}" style="--lc:${lcOf(s)}"><span>${esc(s.n)}${tg?"<em>Ton arrivée</em>":chg?"<em>Changement</em>":""}</span><span class="st ${m>0?"late":""}">${chg&&cl&&cl.dep&&cq&&cq.arr?`${fmt(cq.arr)} → ${fmt(cl.dep)}${cw!=null?` <small>${cw} min</small>`:""}`:`${fmt(s.real)}${m>0?` <small>(+${m} min)</small>`:""}`}</span></div>`};
+  const lcOf=s=>legColor(d.legs?(d.legs[s.leg||0]||d.legs[0]):{line:d.line,cat:""});
   const dep=new Date(d.planned.getTime()+d.delay*60000);
   $("det").innerHTML=`<div class="dh">${bubbles(d)}<div><b>Vers ${esc(d.dest)}</b><small>Départ ${fmt(dep)}${d.delay?" (+"+d.delay+" min)":""}${d.pf?" · Voie "+esc(d.pf):""}</small></div></div>
    <div class="tl" style="--lc:${(LINES[d.line]||{}).color||"#7b3fb8"}">${passed.length?`<details class="passed"><summary>${passed.length} gare${passed.length>1?"s":""} déjà passée${passed.length>1?"s":""}</summary>${passed.map(row).join("")}</details>`:""}${rest.map(row).join("")}</div>
